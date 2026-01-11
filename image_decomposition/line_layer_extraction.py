@@ -1,3 +1,112 @@
+"""Line Layer Extraction Module
+
+This module implements AI-powered line art segmentation using a combination of:
+1. Facebook's SAM3 (Segment Anything Model) for object segmentation
+2. Google's Gemini AI for semantic label extraction
+3. Computer vision techniques for line extraction and refinement
+
+The module is designed to separate line drawings into meaningful layers based on the
+objects depicted in the image, making it ideal for:
+    - Comic book colorization workflows
+    - Animation cel preparation
+    - Educational material creation
+    - Digital art processing
+    - Line art organization
+
+Architecture:
+    ┌─────────────┐
+    │ Input Image │
+    └──────┬──────┘
+           │
+           ├─► Binary Conversion (line detection)
+           │
+           ├─► Gemini AI (semantic label extraction)
+           │   "person", "car", "tree", etc.
+           │
+           └─► For each label:
+               ├─► SAM3 Segmentation (find object masks)
+               ├─► Mask Expansion (cover line boundaries)
+               ├─► Line Extraction (extract lines within mask)
+               └─► SVG Generation (vectorize lines)
+
+Key Components:
+    1. labels_extraction(): Uses Gemini AI to identify objects in the image
+    2. load_sam_model(): Loads and caches SAM3 model for segmentation
+    3. extract_line_layers(): Main processing pipeline
+    4. save_mask_as_svg(): Converts binary masks to SVG format
+
+Processing Pipeline:
+    1. Convert image to binary (lines as foreground)
+    2. Query Gemini AI to extract semantic labels
+    3. For each label:
+       a. Use SAM3 to segment matching objects
+       b. Expand masks by 5 pixels (to cover line boundaries)
+       c. Extract lines within expanded masks
+       d. Save as separate SVG and PNG layers
+    4. Save remaining unattributed lines
+    5. Generate colored visualization
+
+Configuration:
+    - GEMINI_APIKEY: API key for Google Gemini (required)
+    - SAM3 Model: facebook/sam3 from HuggingFace
+    - Mask Expansion: 5 pixels (adjustable in code)
+    - Device: CUDA if available, else CPU
+
+Performance:
+    - Model Loading: ~5-10 seconds (one-time at startup)
+    - Per Image: 30-120 seconds depending on:
+      * Number of objects detected
+      * Image resolution
+      * GPU availability
+      * Network latency (Gemini API)
+
+Limitations:
+    - Requires valid Gemini API key
+    - Processing time increases with image complexity
+    - GPU strongly recommended for reasonable performance
+    - May miss objects not identified by Gemini
+    - Small or overlapping objects may be challenging
+
+Environment Variables:
+    GEMINI_APIKEY: Your Google Gemini API key (required)
+
+Dependencies:
+    - transformers: For SAM3 model
+    - torch: PyTorch backend
+    - google-genai: Gemini AI client
+    - opencv-python: Image processing
+    - scipy: Distance transforms
+    - rembg: Background removal (imported but not actively used)
+
+Examples:
+    >>> # Process with pre-loaded model
+    >>> model, processor, device = load_sam_model()
+    >>> result = extract_line_layers(
+    ...     'artwork.png',
+    ...     model=model,
+    ...     processor=processor,
+    ...     device=device
+    ... )
+    
+    >>> # Process standalone (model loads automatically)
+    >>> result = extract_line_layers('artwork.png')
+
+Output Structure:
+    data/line_decompose/{timestamp}/
+    ├── svgs/
+    │   ├── 0_person_lines.svg
+    │   ├── 1_car_lines.svg
+    │   └── remaining_lines.svg
+    ├── images/
+    │   ├── 0_person_lines.png
+    │   ├── all_lines.png
+    │   ├── colored_lines.png
+    │   └── remaining_lines.png
+
+Author: Coloring AI Team
+Version: 1.0
+"""
+
 import os
 from dotenv import find_dotenv, load_dotenv
 from google import genai

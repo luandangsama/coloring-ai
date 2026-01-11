@@ -1,3 +1,53 @@
+"""Coloring Layer Extraction Module
+
+This module provides functionality to decompose images into colorable layers by identifying
+closed regions using connected component analysis. It's particularly useful for creating
+coloring book pages, segmenting artwork, and extracting fillable areas from line drawings.
+
+Key Features:
+    - Binary thresholding using Otsu's method
+    - Connected component analysis to identify regions
+    - Closed region detection (regions not touching borders)
+    - SVG path generation for each region
+    - Batch SVG export with proper formatting
+
+Typical Workflow:
+    1. Load image and convert to grayscale
+    2. Apply binary threshold to separate lines from background
+    3. Identify connected components (regions)
+    4. Filter closed regions (not touching image borders)
+    5. Extract contours for each region
+    6. Convert contours to SVG paths
+    7. Generate individual SVG files for each region
+
+Algorithm Details:
+    - Uses OpenCV's connectedComponentsWithStats for region detection
+    - Applies 4-connectivity for component analysis
+    - Filters regions by minimum area threshold
+    - Approximates contours using Douglas-Peucker algorithm
+    - Generates SVG with fill-rule="evenodd" for proper rendering
+
+Configuration Constants:
+    - MIN_COMPONENT_AREA: Minimum pixels for a region to be considered (default: 10)
+    - MIN_CONTOUR_AREA: Minimum contour area in pixels (default: 5.0)
+    - CONTOUR_APPROXIMATION_EPSILON: Contour simplification factor (default: 0.5)
+
+Examples:
+    >>> from PIL import Image
+    >>> img = Image.open('drawing.png')
+    >>> result = image_to_svgs('drawing.png', 'output/svgs')
+    >>> result.save('colored_preview.png')
+
+Notes:
+    - Input images should have clear line art with closed regions
+    - Works best with black lines on white background
+    - Very small regions (< MIN_COMPONENT_AREA) are filtered out
+    - SVG files use fill-rule="evenodd" for proper hole handling
+
+Author: Coloring AI Team
+Version: 1.0
+"""
+
 from PIL import Image
 import cv2
 import numpy as np
