@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>API Token Generated - Image Decomposition Tools</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+  <style>
+    .token-container {
+      max-width: 700px;
+      margin: 50px auto;
+      padding: 30px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+    }
+
+    .token-box {
+      background: #f5f5f5;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 15px;
+      margin: 20px 0;
+      word-break: break-all;
+      font-family: monospace;
+      font-size: 14px;
+    }
+
+    .copy-btn {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-right: 10px;
+    }
+
+    .copy-btn:hover {
+      background: #45a049;
+    }
+
+    .back-btn {
+      background: #666;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+
+    .back-btn:hover {
+      background: #555;
+    }
+
+    .warning {
+      background: #fff3cd;
+      border: 1px solid #ffc107;
+      border-radius: 6px;
+      padding: 15px;
+      margin: 20px 0;
+      color: #856404;
+    }
+
+    .code-example {
+      background: #f8f9fa;
+      border-left: 4px solid #667eea;
+      padding: 15px;
+      margin: 20px 0;
+      font-family: monospace;
+      font-size: 13px;
+      overflow-x: auto;
+    }
+
+    .success-icon {
+      font-size: 48px;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="token-container">
+    <div class="success-icon">✅</div>
+    <h1 style="text-align: center; margin-bottom: 10px;">API Token Generated</h1>
+    <p style="text-align: center; color: #666; margin-bottom: 30px;">
+      Your new API token has been created successfully
+    </p>
+
+    <h3>Your API Token:</h3>
+    <div class="token-box" id="tokenValue">{{ token }}</div>
+
+    <div style="margin: 20px 0;">
+      <button class="copy-btn" onclick="copyToken()">📋 Copy Token</button>
+      <a href="/" class="back-btn">← Back to Main</a>
+    </div>
+
+    <div class="warning">
+      <strong>⚠️ Important:</strong> Save this token securely. You won't be able to see it again!
+      Store it in a safe place like a password manager.
+    </div>
+
+    <h3>How to use your API token:</h3>
+    <p>Include the token in the <code>X-API-Token</code> header when making API requests:</p>
+
+    <div class="code-example">
+      <strong>cURL example:</strong><br><br>
+      curl -X POST http://localhost:5001/process \<br>
+      &nbsp;&nbsp;-H "X-API-Token: {{ token }}" \<br>
+      &nbsp;&nbsp;-F "image=@your_image.png" \<br>
+      &nbsp;&nbsp;--output result.png
+    </div>
+
+    <div class="code-example">
+      <strong>Python example:</strong><br><br>
+      import requests<br><br>
+      headers = {"X-API-Token": "{{ token }}"}<br>
+      files = {"image": open("your_image.png", "rb")}<br>
+      response = requests.post(<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;"http://localhost:5001/process",<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;headers=headers,<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;files=files<br>
+      )
+    </div>
+
+    <h3>Available API Endpoints:</h3>
+    <ul>
+      <li><code>POST /process</code> - Coloring layer decomposition</li>
+      <li><code>GET /download-zip</code> - Download coloring results</li>
+      <li><code>POST /process-line</code> - Line layer extraction</li>
+      <li><code>GET /download-line-zip</code> - Download line results</li>
+    </ul>
+  </div>
+
+  <script>
+    function copyToken() {
+      const tokenText = document.getElementById('tokenValue').textContent;
+      navigator.clipboard.writeText(tokenText).then(() => {
+        const btn = document.querySelector('.copy-btn');
+        const originalText = btn.textContent;
+        btn.textContent = '✓ Copied!';
+        btn.style.background = '#4CAF50';
+        setTimeout(() => {
+          btn.textContent = originalText;
+        }, 2000);
+      }).catch(err => {
+        alert('Failed to copy token. Please copy it manually.');
+      });
+    }
+  </script>
+</body>
+</html>

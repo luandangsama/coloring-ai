@@ -17,7 +17,8 @@ Routes:
 Author: Coloring AI Team
 """
 
-from flask import Flask, request, send_file, render_template, jsonify, session
+from flask import Flask, request, send_file, render_template, jsonify, session, redirect, url_for
+from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 from io import BytesIO
 from PIL import Image
 from coloring_layer_extraction import process_image, image_decomposition, image_to_svgs
@@ -30,11 +31,20 @@ import cv2
 import logging
 from pathlib import Path
 from werkzeug.exceptions import RequestEntityTooLarge
+from functools import wraps
+import json
+import secrets
+import hashlib
 
 # Initialize Flask application
 app = Flask(__name__)
 app.secret_key = os.urandom(24)  # Required for session management
 BASE_DIR = Path(__file__).resolve().parent
+
+# Initialize Flask-Login
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'login'
 
 # Configure logging
 logging.basicConfig(
@@ -42,6 +52,89 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# User Management
+USERS_FILE = BASE_DIR / "users.json"
+API_TOKENS_FILE = BASE_DIR / "api_tokens.json"
+
+
+class User(UserMixin):
+    """User class for Flask-Login authentication."""
+    def __init__(self, username):
+        self.id = username
+        self.username = username
+
+
+def load_users():
+    """Load users from JSON file."""
+    if not USERS_FILE.exists():
+        # Create default user file
+        default_users = {
+            "varmeta100m": {
+                "password_hash": hashlib.sha256("varmeta@2030100m".encode()).hexdigest()
+            }
+        }
+        with open(USERS_FILE, 'w') as f:
+            json.dump(default_users, f, indent=2)
+    
+    with open(USERS_FILE, 'r') as f:
+        return json.load(f)
+
+
+def load_api_tokens():
+    """Load API tokens from JSON file."""
+    if not API_TOKENS_FILE.exists():
+        with open(API_TOKENS_FILE, 'w') as f:
+            json.dump({}, f, indent=2)
+        return {}
+    
+    with open(API_TOKENS_FILE, 'r') as f:
+        return json.load(f)
+
+
+def save_api_tokens(tokens):
+    """Save API tokens to JSON file."""
+    with open(API_TOKENS_FILE, 'w') as f:
+        json.dump(tokens, f, indent=2)
+
+
+def verify_password(username, password):
+    """Verify username and password."""
+    users = load_users()
+    if username in users:
+        password_hash = hashlib.sha256(password.encode()).hexdigest()
+        return password_hash == users[username]["password_hash"]
+    return False
+
+
+def require_api_token(f):
+    """Decorator to require API token authentication for API endpoints."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        # Check if user is logged in via session (web UI)
+        if current_user.is_authenticated:
+            return f(*args, **kwargs)
+        
+        # Check for API token in headers
+        token = request.headers.get('X-API-Token')
+        if not token:
+            return jsonify({"error": "Missing API token. Include X-API-Token header."}), 401
+        
+        api_tokens = load_api_tokens()
+        if token not in api_tokens:
+            return jsonify({"error": "Invalid API token"}), 401
+        
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    """Load user by ID for Flask-Login."""
+    users = load_users()
+    if user_id in users:
+        return User(user_id)
+    return None
 
 # Load SAM model once at startup for better performance
 # This avoids reloading the ~400MB model for each request
@@ -121,6 +214,7 @@ def validate_image(file):
 
 
 @app.route("/")
+@login_required
 def index():
     """Render the main web interface.
     
@@ -134,10 +228,118 @@ def index():
     Template: templates/index.html
     Static files: static/css/styles.css, static/js/app.js
     """
-    return render_template("index.html")
+    return render_template("index.html", username=current_user.username)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    """Handle user login for web interface.
+    
+    GET: Display login form
+    POST: Process login credentials and create session
+    
+    Request (POST):
+        - Content-Type: application/x-www-form-urlencoded
+        - Body: username, password
+    
+    Response (Success):
+        - Redirect to main interface
+    
+    Response (Error):
+        - Render login page with error message
+    """
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    
+    if request.method == "POST":
+        username = request.form.get("username")
+        password = request.form.get("password")
+        
+        if verify_password(username, password):
+            user = User(username)
+            login_user(user)
+            logger.info(f"User {username} logged in successfully")
+            
+            next_page = request.args.get('next')
+            return redirect(next_page or url_for('index'))
+        else:
+            logger.warning(f"Failed login attempt for username: {username}")
+            return render_template("login.html", error="Invalid username or password")
+    
+    return render_template("login.html")
+
+
+@app.route("/logout")
+@login_required
+def logout():
+    """Handle user logout.
+    
+    Clears user session and redirects to login page.
+    
+    Returns:
+        Redirect to login page
+    """
+    username = current_user.username
+    logout_user()
+    logger.info(f"User {username} logged out")
+    return redirect(url_for('login'))
+
+
+@app.route("/api/generate-token", methods=["POST", "GET"])
+@login_required
+def generate_api_token():
+    """Generate a new API token for the current user.
+    
+    Request:
+        - Method: POST or GET
+        - Authentication: Required (logged in user)
+    
+    Response:
+        - Content-Type: text/html (GET) or application/json (POST)
+        - Body: Token page or {"token": "generated_token", "username": "username"}
+    
+    The generated token can be used for API authentication via X-API-Token header.
+    """
+    token = secrets.token_urlsafe(32)
+    api_tokens = load_api_tokens()
+    api_tokens[token] = {
+        "username": current_user.username,
+        "created_at": datetime.now().isoformat()
+    }
+    save_api_tokens(api_tokens)
+    
+    logger.info(f"API token generated for user: {current_user.username}")
+    
+    if request.method == "GET":
+        return render_template("token.html", token=token, username=current_user.username)
+    
+    return jsonify({"token": token, "username": current_user.username})
+
+
+@app.route("/api/tokens", methods=["GET"])
+@login_required
+def list_api_tokens():
+    """List all API tokens for the current user.
+    
+    Request:
+        - Method: GET
+        - Authentication: Required (logged in user)
+    
+    Response:
+        - Content-Type: application/json
+        - Body: {"tokens": [{"token": "...", "created_at": "..."}]}
+    """
+    api_tokens = load_api_tokens()
+    user_tokens = [
+        {"token": token, "created_at": data["created_at"]}
+        for token, data in api_tokens.items()
+        if data["username"] == current_user.username
+    ]
+    return jsonify({"tokens": user_tokens})
 
 
 @app.route("/process", methods=["POST"])
+@require_api_token
 def process():
     """Process uploaded image for coloring layer decomposition.
     
@@ -236,6 +438,7 @@ def process():
 
 
 @app.route("/download-zip", methods=["GET"])
+@require_api_token
 def download_zip():
     """Download ZIP file from most recent coloring decomposition.
     
@@ -286,6 +489,7 @@ def download_zip():
 
 
 @app.route("/process-line", methods=["POST"])
+@require_api_token
 def process_line():
     """Process uploaded image for AI-powered line layer extraction.
     
@@ -398,6 +602,7 @@ def process_line():
 
 
 @app.route("/download-line-zip", methods=["GET"])
+@require_api_token
 def download_line_zip():
     """Download ZIP file from most recent line layer extraction.
     

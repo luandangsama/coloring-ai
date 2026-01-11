@@ -4,6 +4,12 @@ A powerful image processing application that decomposes images into colorable la
 
 ## 🌟 Features
 
+### 🔒 Security & Authentication
+- **Username/Password Login**: Secure web interface access with session management
+- **API Token Authentication**: Token-based authentication for programmatic API access
+- **User Management**: Simple JSON-based user configuration
+- **Protected Endpoints**: All processing endpoints require authentication
+
 ### Coloring Layer Decomposition
 - **Connected Component Analysis**: Automatically identifies and segments closed regions in images
 - **SVG Generation**: Converts each region into editable SVG paths
@@ -73,6 +79,28 @@ coloring-ai/
 
 6. **Access the web interface**
    Open your browser and navigate to `http://localhost:5001`
+   
+   **Default login credentials:**
+   - Username: `admin`
+   - Password: `admin123`
+   
+   ⚠️ **Important:** Change the default password immediately! See [Authentication Guide](AUTHENTICATION.md)
+
+## 🔐 Authentication
+
+The application now includes a comprehensive security layer:
+
+- **Web UI:** Username/password login with session management
+- **API Access:** Token-based authentication for programmatic access
+
+**Quick Start:**
+1. Log in with default credentials (admin/admin123)
+2. Click "Generate API Token" to create a token for API access
+3. Use the token in the `X-API-Token` header for API requests
+
+**Documentation:**
+- **[Authentication Quick Start](AUTHENTICATION_QUICKSTART.md)** - Get started in 2 minutes 🔑
+- **[Authentication Guide](AUTHENTICATION.md)** - Complete authentication documentation 📖
 
 ## � Documentation
 

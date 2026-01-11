@@ -13,3 +13,7 @@ data/
 svgs/
 .env
 weights/
+
+# Authentication & Security
+image_decomposition/users.json
+image_decomposition/api_tokens.json

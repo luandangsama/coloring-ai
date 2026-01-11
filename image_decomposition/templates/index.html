@@ -8,7 +8,14 @@
 </head>
 <body>
   <div class="container">
-    <h1>Image Decomposition Tools</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <h1 style="margin: 0;">Image Decomposition Tools</h1>
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <span style="color: #666; font-size: 14px;">👤 {{ username }}</span>
+        <button onclick="window.location.href='/api/generate-token'" class="secondary" style="font-size: 12px; padding: 8px 12px;">Generate API Token</button>
+        <button onclick="window.location.href='/logout'" class="secondary" style="font-size: 12px; padding: 8px 12px;">Logout</button>
+      </div>
+    </div>
     <p class="subtitle">
       Choose a decomposition method, drag & drop or select an image, see the processed result, and download a ZIP containing the results.
     </p>
