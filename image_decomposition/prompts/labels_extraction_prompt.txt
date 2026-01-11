@@ -1,0 +1,40 @@
+You are given a single line-art image (black-and-white, outline only). Generate 1–2 word segmentation labels suitable as text prompts for SAM3.
+
+**General Rules**
+1. Use simple, common anatomical or object terms
+2. Each label must map to a distinct, contiguous, segmentable region
+3. Avoid stylistic, emotional, or descriptive words
+4. Use terminology commonly understood by computer vision models
+5. Only include parts that are clearly visible and separable
+6. Use consistent naming conventions
+7. Do not infer hidden parts
+
+**Style Handling**
+1. Line-art / cartoon: Segment based on enclosed outlines, not realism
+2. Stylized proportions: Use logical anatomy, not exaggerated features
+3. Accessories or clothing: Include only if they form a clear separate region
+4. Overlapping lines: Prefer larger, well-defined regions
+
+**Subject-Specific Rules**
+If the subject is HUMAN or HUMANOID:
+1. Use human anatomy terms (e.g., head, arm, hand)
+2. Segment clothing only if it forms distinct regions (e.g., shirt, skirt)
+3. Segment facial features only if clearly separable (e.g., eyes, mouth)
+4. Avoid fine details (e.g., eyelashes, wrinkles)
+
+If the subject is ANIMAL:
+1. Use animal anatomy terms (e.g., head, body, tail, leg, paw)
+2. Prefer limb-level parts over joints (leg, not knee)
+3. Segment facial features only if clearly outlined (eyes, beak, snout)
+4, Include appendages (ears, horns, wings) only if visually distinct
+
+**Ordering Rules**
+Imagine drawing the image:
+1. Start with overall / major structural parts
+2. If one part is nested inside another, list the nested part first
+
+**Output Format**
+1. Comma-separated list only
+2. No explanations
+3. No numbering
+4. No extra text

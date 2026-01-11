@@ -1,0 +1,192 @@
+import os
+from dotenv import find_dotenv, load_dotenv
+from google import genai
+from google.genai import types
+import numpy as np
+import matplotlib
+from PIL import Image, ImageDraw
+from transformers import Sam3Processor, Sam3Model
+import torch
+from PIL import Image
+import requests
+import os
+from PIL import Image
+import cv2
+import numpy as np
+from rembg import remove, new_session
+from PIL import Image
+from rembg import remove
+from scipy.interpolate import splprep, splev
+from scipy.ndimage import distance_transform_edt
+import scipy
+from io import BytesIO
+from datetime import datetime
+
+load_dotenv(find_dotenv())
+
+GEMINI_API_KEY = os.getenv("GEMINI_APIKEY")
+
+with open("prompts/labels_extraction_prompt.txt", "r") as f:
+    LABELS_EXTRACTION_PROMPT = f.read()
+
+def labels_extraction(image_bytes: bytes) -> np.ndarray:
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    response = client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=[
+                types.Part.from_bytes(
+                data=image_bytes,
+                mime_type='image/jpeg',
+                ),
+                LABELS_EXTRACTION_PROMPT
+            ]
+    )
+    
+    try:
+        labels = response.text.split(", ")
+        return labels
+    except Exception as e:
+        print("Error in labels extraction:", e)
+        print("Response text:", response.text)
+        return []
+
+def save_mask_as_svg(mask: np.ndarray, svg_path: str):
+    """Convert a binary mask to a simple SVG by contour tracing.
+
+    - Accepts 2D or 3D mask arrays; for 3D, first channel is used.
+    - Writes filled shapes for each external contour.
+    """
+    # Ensure single-channel binary mask
+    if mask.ndim == 3:
+        mask = mask[:, :, 0]
+    h, w = mask.shape[:2]
+    mask_bin = (mask > 0).astype(np.uint8)
+
+    # Find external contours
+    contours, _ = cv2.findContours(mask_bin, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    # Build SVG content
+    svg_lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
+    ]
+
+    for cnt in contours:
+        if cnt is None or len(cnt) == 0:
+            continue
+        pts = cnt.squeeze(1)
+        if pts.ndim != 2 or pts.shape[0] < 2:
+            continue
+        # Path: move to first point, then line through remaining, close
+        d = f'M {int(pts[0][0])} {int(pts[0][1])} '
+        d += ' '.join(f'L {int(x)} {int(y)}' for x, y in pts[1:])
+        d += ' Z'
+        svg_lines.append(f'<path d="{d}" fill="white" stroke="none"/>')
+
+    svg_lines.append('</svg>')
+
+    # Write to file
+    os.makedirs(os.path.dirname(svg_path), exist_ok=True)
+    with open(svg_path, 'w') as f:
+        f.write('\n'.join(svg_lines))
+
+def load_sam_model():
+    """Load SAM model and processor once."""
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = Sam3Model.from_pretrained("facebook/sam3").to(device)
+    processor = Sam3Processor.from_pretrained("facebook/sam3")
+    return model, processor, device
+
+def extract_line_layers(image_path: str, model=None, processor=None, device=None):
+    """Extract line layers from image using SAM model.
+    
+    Args:
+        image_path: Path to input image
+        model: Pre-loaded SAM model (optional, will load if not provided)
+        processor: Pre-loaded SAM processor (optional, will load if not provided)
+        device: Device to use (optional, will detect if not provided)
+    """
+    ## Load image
+    image = Image.open(image_path).convert("RGB")
+
+    ## Reverse to get lines
+    image_arr = np.array(image)
+    _, bw = cv2.threshold(image_arr, 100, 255, cv2.THRESH_BINARY_INV)
+
+    ## Get image bytes
+    image_bytes = BytesIO()
+    image.save(image_bytes, format='JPEG')
+
+    ## Get labels
+    labels = labels_extraction(image_bytes.getvalue())
+    td = datetime.now()
+    save_dir  = f"data/line_decompose/{td.strftime('%Y%m%d%H%M')}"
+    os.makedirs(save_dir, exist_ok=True)
+    os.makedirs(f"{save_dir}/svgs", exist_ok=True)
+    os.makedirs(f"{save_dir}/images", exist_ok=True)
+    Image.fromarray(bw).save(f"{save_dir}/images/all_lines.png")
+
+    if len(labels) == 0:
+        print("No labels extracted, saving all lines only.")
+        return
+    
+    print("Extracted labels:", labels)
+    ## Load SAM model if not provided
+    if model is None or processor is None:
+        model, processor, device = load_sam_model()
+    elif device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    remaining_masks = bw.copy()
+    color_map = np.zeros_like(image_arr)
+    idx = 0
+    for label in labels:
+        # Segment using text prompt
+        inputs = processor(images=image, text=label, return_tensors="pt").to(device)
+
+        with torch.no_grad():
+            outputs = model(**inputs)
+
+        results = processor.post_process_instance_segmentation(
+                outputs,
+                threshold=0.5,
+                mask_threshold=0.5,
+                target_sizes=inputs.get("original_sizes").tolist()
+            )[0]
+        print(f"Extracted {len(results['masks'])} masks for label: {label}")
+        if len(results['masks']) == 0:
+            continue
+
+        masks = results['masks'].cpu().numpy().astype(np.uint8)
+        dist = distance_transform_edt(1 - masks)
+        expanded_mask = dist <= 5   # expand masks by 5 pixels to cover lines better
+        all_masks = np.sum(expanded_mask, axis=0, keepdims=False) > 0
+        
+        line_layers =  all_masks[:, :, np.newaxis] * remaining_masks
+        if np.sum(line_layers > 0) < 10:
+            print(f"Skipping label {label} due to insufficient line pixels.")
+            continue
+
+        remaining_masks = remaining_masks * (line_layers == 0)
+
+        ## Color lines with a random color for visualization
+        color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+        color_map[line_layers[:, :, 0] > 0] = color
+
+        Image.fromarray(line_layers).save(f"{save_dir}/images/{idx}_{label}_lines.png")
+        # Also save as SVG
+        save_mask_as_svg(line_layers, f"{save_dir}/svgs/{idx}_{label}_lines.svg")
+        idx += 1
+
+    # Save remaining lines
+    if np.sum(remaining_masks > 0) > 10:
+        Image.fromarray(remaining_masks).save(f"{save_dir}/images/remaining_lines.png")
+        # Also save remaining lines as SVG
+        save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/remaining_lines.svg")
+        color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+        color_map[remaining_masks[:, :, 0] > 0] = color
+        
+    colored_img = Image.fromarray(color_map)
+    colored_img.save(f"{save_dir}/images/colored_lines.png")
+    
+    return colored_img

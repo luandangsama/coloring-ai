@@ -1,0 +1,231 @@
+from PIL import Image
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+import random
+import os
+import logging
+
+logger = logging.getLogger(__name__)
+
+# Constants
+MIN_COMPONENT_AREA = 10
+MIN_CONTOUR_AREA = 5.0
+CONTOUR_APPROXIMATION_EPSILON = 0.5
+
+
+def process_image(img: Image.Image) -> Image.Image:
+    """Convert image to grayscale."""
+    return img.convert("L")
+
+
+def contour_to_svg_path(contour):
+    """
+    Convert contour numpy array to SVG path string.
+    
+    Args:
+        contour: numpy array of shape (N, 1, 2) or (N, 2)
+    
+    Returns:
+        SVG path string like "M x0 y0 L x1 y1 ... Z"
+    """
+    try:
+        pts = contour.reshape(-1, 2)
+        
+        if len(pts) < 2:
+            return None
+
+        # Start at first point
+        x0, y0 = pts[0]
+        commands = [f"M {float(x0):.2f} {float(y0):.2f}"]
+
+        # Line to each subsequent point
+        for x, y in pts[1:]:
+            commands.append(f"L {float(x):.2f} {float(y):.2f}")
+
+        # Close the path
+        commands.append("Z")
+        return " ".join(commands)
+    except Exception as e:
+        logger.warning(f"Error converting contour to SVG path: {e}")
+        return None
+
+
+def _apply_binary_threshold(gray):
+    """
+    Apply binary threshold to grayscale image.
+    
+    Returns:
+        Binary image where lines are 0 (black), empty areas are 255 (white)
+    """
+    _, binary = cv2.threshold(
+        gray, 0, 255,
+        cv2.THRESH_BINARY + cv2.THRESH_OTSU
+    )
+    return binary
+
+
+def _find_closed_regions(binary, labels, stats):
+    """
+    Find closed regions (not touching image borders).
+    
+    Returns:
+        Mask of closed regions
+    """
+    h, w = binary.shape
+    closed_mask = np.zeros_like(binary, dtype=np.uint8)
+
+    num_labels = len(stats)
+    for label in range(1, num_labels):
+        ys, xs = np.where(labels == label)
+        if ys.size == 0:
+            continue
+
+        # Check if touches image border
+        if (ys.min() == 0 or ys.max() == h-1 or
+            xs.min() == 0 or xs.max() == w-1):
+            continue  # Open to the outside
+
+        # Check minimum area
+        area = stats[label][cv2.CC_STAT_AREA]
+        if area < MIN_COMPONENT_AREA:
+            continue
+
+        # Mark as closed area
+        closed_mask[labels == label] = 255
+
+    return closed_mask
+
+
+def image_decomposition(img) -> Image.Image:
+    """
+    Decompose image into colored regions based on connected components.
+    
+    Args:
+        img: OpenCV image (BGR format)
+    
+    Returns:
+        PIL Image with colored connected components
+    """
+    try:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        binary = _apply_binary_threshold(gray)
+
+        # Connected components analysis
+        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(
+            binary, connectivity=4
+        )
+
+        closed_mask = _find_closed_regions(binary, labels, stats)
+
+        # Color closed regions
+        color_img = img.copy()
+        random.seed(42)  # for reproducibility
+        
+        for label in range(1, num_labels):
+            if np.any(closed_mask[labels == label]):
+                color = np.random.randint(0, 255, size=3, dtype=np.uint8)
+                color_img[labels == label] = color
+        
+        pil_img = Image.fromarray(cv2.cvtColor(color_img, cv2.COLOR_BGR2RGB))
+        return pil_img
+    
+    except Exception as e:
+        logger.error(f"Error in image_decomposition: {e}")
+        raise
+
+
+def image_to_svgs(img_path, output_dir):
+    """
+    Convert image to SVG files for each closed region and return colored image.
+    
+    Args:
+        img_path: Path to input image
+        output_dir: Directory to save SVG files
+    
+    Returns:
+        PIL Image with colored connected components
+    """
+    try:
+        img = cv2.imread(img_path)
+        if img is None:
+            raise ValueError(f"Could not read image: {img_path}")
+        
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        binary = _apply_binary_threshold(gray)
+
+        # Connected components analysis
+        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(
+            binary, connectivity=4
+        )
+
+        h, w = binary.shape
+        closed_mask = _find_closed_regions(binary, labels, stats)
+
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Create colored image
+        color_img = img.copy()
+        random.seed(42)  # for reproducibility
+
+        area_count = 1
+        for label in range(1, num_labels):
+            # Check if this label is part of a closed area
+            if not np.any(closed_mask[labels == label]):
+                continue
+
+            # Color this region in the image
+            color = np.random.randint(0, 255, size=3, dtype=np.uint8)
+            color_img[labels == label] = color
+
+            # Create mask for this label
+            mask = np.zeros_like(binary, dtype=np.uint8)
+            mask[labels == label] = 255
+
+            # Find contours
+            contours, hierarchy = cv2.findContours(
+                mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE
+            )
+
+            subpaths = []
+            for i, cnt in enumerate(contours):
+                area = cv2.contourArea(cnt)
+                if area < MIN_CONTOUR_AREA:
+                    continue
+
+                # Simplify contour
+                epsilon = CONTOUR_APPROXIMATION_EPSILON
+                approx = cv2.approxPolyDP(cnt, epsilon, True)
+                d = contour_to_svg_path(approx)
+                
+                if d is not None:
+                    subpaths.append(d)
+
+            if not subpaths:
+                continue
+
+            # Combine paths
+            d_all = " ".join(subpaths)
+
+            svg_content = (
+                f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+                f'fill="none" xmlns="http://www.w3.org/2000/svg">\n'
+                f'<path d="{d_all}" fill="white" fill-rule="evenodd"/>\n'
+                f'</svg>'
+            )
+
+            out_path = os.path.join(output_dir, f"area_{area_count:04d}.svg")
+            with open(out_path, "w", encoding="utf-8") as f:
+                f.write(svg_content)
+            
+            area_count += 1
+        
+        logger.info(f"Generated {area_count - 1} SVG files in {output_dir}")
+        
+        # Convert to PIL Image and return
+        pil_img = Image.fromarray(cv2.cvtColor(color_img, cv2.COLOR_BGR2RGB))
+        return pil_img
+    
+    except Exception as e:
+        logger.error(f"Error in image_to_svgs: {e}")
+        raise
