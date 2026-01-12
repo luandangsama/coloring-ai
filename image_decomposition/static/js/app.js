@@ -20,6 +20,29 @@ const originalImageLine = document.getElementById("originalImageLine");
 const processedImageLine = document.getElementById("processedImageLine");
 const statusTextLine = document.getElementById("statusTextLine");
 
+// Iterative Tab Elements
+const dropZoneIterative = document.getElementById("dropZoneIterative");
+const fileInputIterative = document.getElementById("fileInputIterative");
+const startIterativeBtn = document.getElementById("startIterativeBtn");
+const originalImageIterative = document.getElementById("originalImageIterative");
+const statusTextIterative = document.getElementById("statusTextIterative");
+const iterativeUploadSection = document.getElementById("iterativeUploadSection");
+const iterativeExtractionSection = document.getElementById("iterativeExtractionSection");
+const extractionPrompt = document.getElementById("extractionPrompt");
+const extractBtn = document.getElementById("extractBtn");
+const extractionStatus = document.getElementById("extractionStatus");
+const currentResultImage = document.getElementById("currentResultImage");
+const noResultText = document.getElementById("noResultText");
+const currentResultContainer = document.getElementById("currentResultContainer");
+const resultActions = document.getElementById("resultActions");
+const acceptBtn = document.getElementById("acceptBtn");
+const cancelIterativeBtn = document.getElementById("cancelIterativeBtn");
+const endIterativeBtn = document.getElementById("endIterativeBtn");
+const acceptedLayersList = document.getElementById("acceptedLayersList");
+const acceptedCount = document.getElementById("acceptedCount");
+const originalImageDisplay = document.getElementById("originalImageDisplay");
+const remainingMaskDisplay = document.getElementById("remainingMaskDisplay");
+
 // Configuration
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/webp'];
@@ -27,7 +50,9 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'ima
 // State
 let currentFileColoring = null;
 let currentFileLine = null;
+let currentFileIterative = null;
 let activeTab = 'coloring';
+let iterativeAcceptedLayers = [];
 
 /**
  * Switch between tabs
@@ -351,6 +376,433 @@ function initializeEventListeners() {
   // Button click handlers
   processBtnLine.addEventListener("click", () => processImage('line'));
   downloadZipBtnLine.addEventListener("click", () => downloadZip('line'));
+
+  // === Iterative Tab Event Listeners ===
+  
+  // Click on drop zone → open file dialog
+  dropZoneIterative.addEventListener("click", () => {
+    fileInputIterative.click();
+  });
+
+  // Drag over drop zone
+  dropZoneIterative.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneIterative.classList.add("dragover");
+  });
+
+  dropZoneIterative.addEventListener("dragleave", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneIterative.classList.remove("dragover");
+  });
+
+  // Drop file
+  dropZoneIterative.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneIterative.classList.remove("dragover");
+
+    if (e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      handleIterativeFile(file);
+    }
+  });
+
+  // File selected via dialog
+  fileInputIterative.addEventListener("change", (e) => {
+    if (e.target.files.length > 0) {
+      handleIterativeFile(e.target.files[0]);
+    }
+  });
+
+  // Store original button text
+  startIterativeBtn.dataset.originalText = "Start Extraction";
+  extractBtn.dataset.originalText = "Extract";
+  cancelIterativeBtn.dataset.originalText = "Cancel Process";
+  endIterativeBtn.dataset.originalText = "End & Download All";
+
+  // Button click handlers
+  startIterativeBtn.addEventListener("click", startIterativeExtraction);
+  extractBtn.addEventListener("click", extractIteration);
+  acceptBtn.addEventListener("click", acceptIteration);
+  cancelIterativeBtn.addEventListener("click", cancelIteration);
+  endIterativeBtn.addEventListener("click", endIteration);
+
+  // Enter key in prompt field
+  extractionPrompt.addEventListener("keypress", (e) => {
+    if (e.key === "Enter" && !extractBtn.disabled) {
+      extractIteration();
+    }
+  });
+}
+
+/**
+ * Handles file selection for iterative extraction
+ * @param {File} file - The file to handle
+ */
+function handleIterativeFile(file) {
+  // Validate file type
+  if (!ALLOWED_TYPES.includes(file.type)) {
+    statusTextIterative.textContent = `❌ Invalid file type. Allowed: ${ALLOWED_TYPES.map(t => t.split('/')[1]).join(', ')}`;
+    statusTextIterative.classList.add("error");
+    startIterativeBtn.disabled = true;
+    originalImageIterative.classList.add("hidden");
+    return;
+  }
+
+  // Validate file size
+  if (file.size > MAX_FILE_SIZE) {
+    statusTextIterative.textContent = `❌ File too large (${formatFileSize(file.size)}). Max: ${formatFileSize(MAX_FILE_SIZE)}`;
+    statusTextIterative.classList.add("error");
+    startIterativeBtn.disabled = true;
+    originalImageIterative.classList.add("hidden");
+    return;
+  }
+
+  currentFileIterative = file;
+  const url = URL.createObjectURL(file);
+  originalImageIterative.src = url;
+  originalImageIterative.classList.remove("hidden");
+
+  statusTextIterative.textContent = `✓ Image ready (${formatFileSize(file.size)}). Click Start to begin.`;
+  statusTextIterative.classList.remove("error");
+  statusTextIterative.classList.add("success");
+  startIterativeBtn.disabled = false;
+}
+
+/**
+ * Starts iterative extraction session
+ */
+async function startIterativeExtraction() {
+  if (!currentFileIterative) return;
+
+  startIterativeBtn.disabled = true;
+  statusTextIterative.textContent = "⏳ Initializing session...";
+  statusTextIterative.classList.remove("error", "success");
+  showSpinner(startIterativeBtn);
+
+  const formData = new FormData();
+  formData.append("image", currentFileIterative);
+
+  try {
+    const res = await fetch("/start-iterative-extraction", {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    
+    // Switch to extraction interface
+    iterativeUploadSection.classList.add("hidden");
+    iterativeExtractionSection.classList.remove("hidden");
+    
+    // Reset state
+    iterativeAcceptedLayers = [];
+    updateAcceptedLayersList();
+    
+    // Display original image and initial remaining mask
+    originalImageDisplay.src = data.original_image_url;
+    remainingMaskDisplay.src = data.remaining_mask_url;
+    
+    statusTextIterative.textContent = "✓ Session ready. Enter a prompt to start extracting.";
+    statusTextIterative.classList.add("success");
+    extractionStatus.textContent = "Enter a prompt and click Extract.";
+    extractionStatus.classList.remove("error", "success");
+    
+  } catch (err) {
+    console.error(err);
+    statusTextIterative.textContent = `❌ Error: ${err.message}`;
+    statusTextIterative.classList.add("error");
+  } finally {
+    hideSpinner(startIterativeBtn);
+    startIterativeBtn.disabled = false;
+  }
+}
+
+/**
+ * Extracts line layer based on text prompt
+ */
+async function extractIteration() {
+  const prompt = extractionPrompt.value.trim();
+  
+  if (!prompt) {
+    extractionStatus.textContent = "⚠️ Please enter a prompt";
+    extractionStatus.classList.add("error");
+    return;
+  }
+
+  extractBtn.disabled = true;
+  extractionPrompt.disabled = true;
+  extractionStatus.textContent = "⏳ Extracting...";
+  extractionStatus.classList.remove("error", "success");
+  showSpinner(extractBtn);
+
+  try {
+    const res = await fetch("/extract-iteration", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ prompt }),
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    
+    currentResultImage.src = url;
+    currentResultImage.classList.remove("hidden");
+    noResultText.style.display = "none";
+    resultActions.classList.remove("hidden");
+    
+    extractionStatus.textContent = `✓ Extracted: "${prompt}". Accept it or try a different prompt.`;
+    extractionStatus.classList.add("success");
+    
+  } catch (err) {
+    console.error(err);
+    extractionStatus.textContent = `❌ Error: ${err.message}`;
+    extractionStatus.classList.add("error");
+  } finally {
+    hideSpinner(extractBtn);
+    extractBtn.disabled = false;
+    extractionPrompt.disabled = false;
+  }
+}
+
+/**
+ * Accepts current extraction result
+ */
+async function acceptIteration() {
+  acceptBtn.disabled = true;
+  extractBtn.disabled = true;
+  extractionStatus.textContent = "⏳ Saving layer...";
+  extractionStatus.classList.remove("error", "success");
+
+  try {
+    const res = await fetch("/accept-iteration", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    
+    // Add to accepted layers list
+    iterativeAcceptedLayers.push({
+      prompt: data.prompt,
+      imageUrl: currentResultImage.src
+    });
+    updateAcceptedLayersList();
+    
+    // Update remaining mask display
+    if (data.remaining_mask_url) {
+      remainingMaskDisplay.src = data.remaining_mask_url + '?t=' + Date.now(); // Add timestamp to avoid cache
+    }
+    
+    // Clear current result
+    currentResultImage.classList.add("hidden");
+    noResultText.style.display = "block";
+    resultActions.classList.add("hidden");
+    extractionPrompt.value = "";
+    
+    extractionStatus.textContent = `✓ Layer "${data.prompt}" saved! Enter another prompt or click End.`;
+    extractionStatus.classList.add("success");
+    
+  } catch (err) {
+    console.error(err);
+    extractionStatus.textContent = `❌ Error: ${err.message}`;
+    extractionStatus.classList.add("error");
+  } finally {
+    acceptBtn.disabled = false;
+    extractBtn.disabled = false;
+  }
+}
+
+/**
+ * Ends iterative extraction and downloads results
+ */
+async function endIteration() {
+  if (iterativeAcceptedLayers.length === 0) {
+    if (!confirm("No layers accepted yet. Do you want to end without saving anything?")) {
+      return;
+    }
+  }
+
+  endIterativeBtn.disabled = true;
+  extractBtn.disabled = true;
+  extractionStatus.textContent = "⏳ Finalizing and creating ZIP...";
+  extractionStatus.classList.remove("error", "success");
+  showSpinner(endIterativeBtn);
+
+  try {
+    const res = await fetch("/end-iteration", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    
+    // Download the ZIP
+    extractionStatus.textContent = "⏳ Downloading ZIP...";
+    
+    const downloadRes = await fetch("/download-iterative-zip", {
+      method: "GET",
+    });
+
+    if (!downloadRes.ok) {
+      throw new Error("Download failed");
+    }
+
+    const blob = await downloadRes.blob();
+    
+    // Determine filename
+    let fileName = "iterative_result.zip";
+    const dispo = downloadRes.headers.get("Content-Disposition");
+    if (dispo && dispo.includes("filename=")) {
+      const match = dispo.match(/filename="?([^"]+)"?/);
+      if (match && match[1]) {
+        fileName = match[1];
+      }
+    }
+
+    // Trigger download
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    extractionStatus.textContent = `✓ Complete! ${data.total_layers} layers saved and downloaded.`;
+    extractionStatus.classList.add("success");
+    
+    // Reset to upload section after a delay
+    setTimeout(() => {
+      iterativeExtractionSection.classList.add("hidden");
+      iterativeUploadSection.classList.remove("hidden");
+      // Keep currentFileIterative so user can restart without re-uploading
+      iterativeAcceptedLayers = [];
+      // Keep the image visible and button enabled for easy restart
+      startIterativeBtn.disabled = currentFileIterative ? false : true;
+      statusTextIterative.textContent = currentFileIterative 
+        ? "✓ Process complete. Click Start to extract again with the same image."
+        : "Choose an image to get started.";
+      statusTextIterative.classList.remove("error");
+      statusTextIterative.classList.add("success");
+    }, 3000);
+    
+  } catch (err) {
+    console.error(err);
+    extractionStatus.textContent = `❌ Error: ${err.message}`;
+    extractionStatus.classList.add("error");
+  } finally {
+    hideSpinner(endIterativeBtn);
+    endIterativeBtn.disabled = false;
+    extractBtn.disabled = false;
+  }
+}
+
+/**
+ * Cancels the iterative extraction session without saving
+ */
+async function cancelIteration() {
+  const confirmMessage = iterativeAcceptedLayers.length > 0
+    ? `You have ${iterativeAcceptedLayers.length} accepted layer(s). Are you sure you want to cancel without downloading?`
+    : "Are you sure you want to cancel the current session?";
+  
+  if (!confirm(confirmMessage)) {
+    return;
+  }
+
+  cancelIterativeBtn.disabled = true;
+  extractBtn.disabled = true;
+  extractionStatus.textContent = "⏳ Cancelling session...";
+  extractionStatus.classList.remove("error", "success");
+  showSpinner(cancelIterativeBtn);
+
+  try {
+    const res = await fetch("/cancel-iteration", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    
+    // Reset to upload section
+    iterativeExtractionSection.classList.add("hidden");
+    iterativeUploadSection.classList.remove("hidden");
+    // Keep currentFileIterative so user can restart without re-uploading
+    iterativeAcceptedLayers = [];
+    // Keep the image visible and button enabled for easy restart
+    startIterativeBtn.disabled = currentFileIterative ? false : true;
+    statusTextIterative.textContent = currentFileIterative
+      ? "Session cancelled. Image is ready - click Start to try again."
+      : "Session cancelled. Choose an image to start again.";
+    statusTextIterative.classList.remove("error", "success");
+    
+  } catch (err) {
+    console.error(err);
+    extractionStatus.textContent = `❌ Error: ${err.message}`;
+    extractionStatus.classList.add("error");
+  } finally {
+    hideSpinner(cancelIterativeBtn);
+    cancelIterativeBtn.disabled = false;
+    extractBtn.disabled = false;
+  }
+}
+
+/**
+ * Updates the accepted layers list display
+ */
+function updateAcceptedLayersList() {
+  acceptedCount.textContent = iterativeAcceptedLayers.length;
+  
+  if (iterativeAcceptedLayers.length === 0) {
+    acceptedLayersList.innerHTML = '<p class="info">No layers accepted yet.</p>';
+    return;
+  }
+  
+  acceptedLayersList.innerHTML = iterativeAcceptedLayers.map((layer, idx) => `
+    <div class="accepted-layer-item">
+      <img src="${layer.imageUrl}" alt="${layer.prompt}" />
+      <span>${idx + 1}. ${layer.prompt}</span>
+    </div>
+  `).join('');
 }
 
 // Initialize when DOM is ready

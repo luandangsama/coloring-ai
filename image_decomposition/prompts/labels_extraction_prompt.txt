@@ -8,6 +8,7 @@ You are given a single line-art image (black-and-white, outline only). Generate 
 5. Only include parts that are clearly visible and separable
 6. Use consistent naming conventions
 7. Do not infer hidden parts
+8. Do not overlook small details
 
 **Style Handling**
 1. Line-art / cartoon: Segment based on enclosed outlines, not realism
@@ -17,21 +18,22 @@ You are given a single line-art image (black-and-white, outline only). Generate 
 
 **Subject-Specific Rules**
 If the subject is HUMAN or HUMANOID:
-1. Use human anatomy terms (e.g., head, arm, hand)
+1. Use human anatomy terms (e.g., head, arm, hand, nose, eye, etc.)
 2. Segment clothing only if it forms distinct regions (e.g., shirt, skirt)
 3. Segment facial features only if clearly separable (e.g., eyes, mouth)
 4. Avoid fine details (e.g., eyelashes, wrinkles)
 
 If the subject is ANIMAL:
-1. Use animal anatomy terms (e.g., head, body, tail, leg, paw)
+1. Use animal anatomy terms (e.g., head, body, tail, leg, paw, fur, etc.)
 2. Prefer limb-level parts over joints (leg, not knee)
 3. Segment facial features only if clearly outlined (eyes, beak, snout)
 4, Include appendages (ears, horns, wings) only if visually distinct
 
 **Ordering Rules**
 Imagine drawing the image:
-1. Start with overall / major structural parts
+1. Extracted labels are returned in a list that follows the order as when during drawing
 2. If one part is nested inside another, list the nested part first
+3. Before name a large part, make sure that you name the small parts that are nested inside the large part, for example eyes, nose, mouth -> face; ears, eyes -> head
 
 **Output Format**
 1. Comma-separated list only

@@ -24,6 +24,7 @@
     <div class="tab-navigation">
       <button class="tab-btn active" data-tab="coloring">Coloring Decomposition</button>
       <button class="tab-btn" data-tab="line">Line Decomposition</button>
+      <button class="tab-btn" data-tab="iterative">Iterative Line Extraction</button>
     </div>
 
     <!-- Tab Content -->
@@ -77,6 +78,80 @@
         <div class="panel">
           <div class="panel-title">Processed Image (Preview)</div>
           <img id="processedImageLine" alt="Processed image" class="hidden" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Iterative Line Extraction Tab -->
+    <div class="tab-content" id="iterative-tab">
+      <div class="iterative-container">
+        <!-- Upload Section (shown initially) -->
+        <div id="iterativeUploadSection" class="upload-section">
+          <div id="dropZoneIterative" class="drop-zone">
+            <p><strong>Drag & Drop</strong> an image here<br>or <u>click to choose</u></p>
+            <input id="fileInputIterative" type="file" accept="image/*" hidden />
+          </div>
+
+          <div class="controls">
+            <button id="startIterativeBtn" disabled>Start Extraction</button>
+            <span class="info" id="statusTextIterative">Choose an image to get started.</span>
+          </div>
+
+          <div class="panel" style="margin-top: 20px;">
+            <div class="panel-title">Original Image</div>
+            <img id="originalImageIterative" alt="Original image" class="hidden" />
+          </div>
+        </div>
+
+        <!-- Extraction Section (shown after start) -->
+        <div id="iterativeExtractionSection" class="extraction-section hidden">
+          <div class="extraction-header">
+            <h3>Iterative Line Extraction</h3>
+            <div style="display: flex; gap: 10px;">
+              <button id="cancelIterativeBtn" class="secondary" style="background: #dc3545;">Cancel Process</button>
+              <button id="endIterativeBtn" class="secondary">End & Download All</button>
+            </div>
+          </div>
+
+          <div class="current-state-display">
+            <div class="state-panel">
+              <div class="panel-title">Original Image</div>
+              <img id="originalImageDisplay" alt="Original image" />
+            </div>
+            <div class="state-panel">
+              <div class="panel-title">Remaining Lines</div>
+              <img id="remainingMaskDisplay" alt="Remaining lines" />
+            </div>
+          </div>
+
+          <div class="prompt-section">
+            <label for="extractionPrompt">Enter text prompt to extract line layer:</label>
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+              <input type="text" id="extractionPrompt" placeholder="e.g., person, car, tree..." />
+              <button id="extractBtn">Extract</button>
+            </div>
+            <span class="info" id="extractionStatus">Enter a prompt and click Extract.</span>
+          </div>
+
+          <div class="results-grid">
+            <div class="panel">
+              <div class="panel-title">Current Result</div>
+              <div id="currentResultContainer" class="result-container">
+                <img id="currentResultImage" alt="Current result" class="hidden" />
+                <p id="noResultText" class="info">No result yet. Enter a prompt to start.</p>
+              </div>
+              <div id="resultActions" class="action-buttons hidden">
+                <button id="acceptBtn" class="success-btn">✓ Accept Layer</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-title">Accepted Layers (<span id="acceptedCount">0</span>)</div>
+              <div id="acceptedLayersList" class="accepted-layers-list">
+                <p class="info">No layers accepted yet.</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

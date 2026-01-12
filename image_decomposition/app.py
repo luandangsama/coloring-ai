@@ -22,7 +22,7 @@ from flask_login import LoginManager, UserMixin, login_user, logout_user, login_
 from io import BytesIO
 from PIL import Image
 from coloring_layer_extraction import process_image, image_decomposition, image_to_svgs
-from line_layer_extraction import extract_line_layers, load_sam_model
+from line_layer_extraction import extract_line_layers, load_sam_model, extract_line_layer, save_mask_as_svg
 from datetime import datetime
 import os
 import zipfile
@@ -649,6 +649,527 @@ def download_line_zip():
     
     except Exception as e:
         logger.error(f"Error downloading line ZIP: {str(e)}")
+        return jsonify({"error": f"Download error: {str(e)}"}), 500
+
+@app.route("/start-iterative-extraction", methods=["POST"])
+@require_api_token
+def start_iterative_extraction():
+    """Initialize iterative line layer extraction session.
+    
+    Uploads image and prepares it for iterative extraction. Creates a session
+    to track the extraction state, including the original image and remaining masks.
+    
+    Request:
+        - Method: POST
+        - Content-Type: multipart/form-data
+        - Body: 'image' field with file upload
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {
+            "success": true,
+            "session_id": "20260111170024",
+            "message": "Session initialized"
+          }
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 400 or 500
+        - Body: {"error": "Error description"}
+    """
+    try:
+        file = request.files.get("image")
+        is_valid, result = validate_image(file)
+        
+        if not is_valid:
+            return jsonify({"error": result}), 400
+        
+        img = result
+        td = datetime.now()
+        session_id = td.strftime('%Y%m%d%H%M%S')
+        save_dir = f"data/line_decompose/{session_id}"
+        
+        os.makedirs(save_dir, exist_ok=True)
+        os.makedirs(f"{save_dir}/svgs", exist_ok=True)
+        os.makedirs(f"{save_dir}/images", exist_ok=True)
+        
+        # Save original image
+        temp_path = f"{save_dir}/original.png"
+        img.save(temp_path)
+        
+        # Convert to binary (lines as foreground)
+        image_arr = np.array(img)
+        _, bw = cv2.threshold(image_arr, 100, 255, cv2.THRESH_BINARY_INV)
+        Image.fromarray(bw).save(f"{save_dir}/images/all_lines.png")
+        
+        # Store session data
+        session['iterative_session_id'] = session_id
+        session['iterative_save_dir'] = save_dir
+        session['iterative_accepted_count'] = 0
+        session['iterative_image_path'] = temp_path
+        
+        logger.info(f"Iterative extraction session initialized: {session_id}")
+        
+        return jsonify({
+            "success": True,
+            "session_id": session_id,
+            "message": "Session initialized successfully",
+            "original_image_url": f"/get-iterative-image/{session_id}/original",
+            "remaining_mask_url": f"/get-iterative-image/{session_id}/remaining"
+        })
+        
+    except Exception as e:
+        logger.error(f"Error starting iterative extraction: {str(e)}")
+        return jsonify({"error": f"Initialization error: {str(e)}"}), 500
+
+
+@app.route("/extract-iteration", methods=["POST"])
+@require_api_token
+def extract_iteration():
+    """Process a single iterative extraction with text prompt.
+    
+    Uses the provided text prompt to extract matching line layers from the image
+    using SAM3 model. Returns a colored visualization of the extracted layer.
+    
+    Request:
+        - Method: POST
+        - Content-Type: application/json
+        - Body: {"prompt": "text description of object to extract"}
+    
+    Response (Success):
+        - Content-Type: image/png
+        - Body: Color map image showing extracted lines
+        - Side effect: Stores extraction data in session
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 400 or 500
+        - Body: {"error": "Error description"}
+    """
+    try:
+        # Validate session
+        session_id = session.get('iterative_session_id')
+        save_dir = session.get('iterative_save_dir')
+        image_path = session.get('iterative_image_path')
+        
+        if not all([session_id, save_dir, image_path]):
+            return jsonify({"error": "No active session. Please start extraction first."}), 400
+        
+        # Get prompt from request
+        data = request.get_json()
+        prompt = data.get('prompt', '').strip()
+        
+        if not prompt:
+            return jsonify({"error": "Prompt is required"}), 400
+        
+        # Load original image
+        image = Image.open(image_path).convert("RGB")
+        
+        # Get remaining masks
+        remaining_mask_path = f"{save_dir}/images/remaining_lines.png"
+        if os.path.exists(remaining_mask_path):
+            remaining_masks = np.array(Image.open(remaining_mask_path))
+        else:
+            # First iteration - use all lines
+            all_lines_path = f"{save_dir}/images/all_lines.png"
+            remaining_masks = np.array(Image.open(all_lines_path))
+        
+        # Extract line layer using the provided prompt
+        color_map, line_layers = extract_line_layer(
+            image, 
+            prompt, 
+            remaining_masks, 
+            save_dir,
+            model=SAM_MODEL,
+            processor=SAM_PROCESSOR,
+            device=SAM_DEVICE
+        )
+        
+        if color_map is None:
+            return jsonify({"error": f"No objects found for prompt: {prompt}"}), 404
+        
+        # Store current extraction in session
+        session['current_prompt'] = prompt
+        session['current_line_layers'] = f"{save_dir}/temp_current_layer.png"
+        session['current_color_map'] = f"{save_dir}/temp_current_colormap.png"
+        
+        # Save temporary files
+        Image.fromarray(line_layers).save(session['current_line_layers'])
+        color_map.save(session['current_color_map'])
+        
+        # Return color map as image
+        buf = BytesIO()
+        color_map.save(buf, format="PNG")
+        buf.seek(0)
+        
+        logger.info(f"Extraction completed for prompt: {prompt}")
+        return send_file(buf, mimetype="image/png")
+        
+    except Exception as e:
+        logger.error(f"Error during extraction iteration: {str(e)}")
+        return jsonify({"error": f"Extraction error: {str(e)}"}), 500
+
+
+@app.route("/accept-iteration", methods=["POST"])
+@require_api_token
+def accept_iteration():
+    """Accept current extraction result and save it permanently.
+    
+    Saves the current extraction as a numbered layer (SVG and PNG), updates
+    remaining masks, and increments the accepted count.
+    
+    Request:
+        - Method: POST
+        - Content-Type: application/json
+        - Body: {} (empty, uses session data)
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {
+            "success": true,
+            "accepted_count": 3,
+            "prompt": "person",
+            "message": "Layer accepted"
+          }
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 400 or 500
+        - Body: {"error": "Error description"}
+    """
+    try:
+        # Validate session
+        save_dir = session.get('iterative_save_dir')
+        current_line_layers = session.get('current_line_layers')
+        current_prompt = session.get('current_prompt')
+        accepted_count = session.get('iterative_accepted_count', 0)
+        
+        if not all([save_dir, current_line_layers, current_prompt]):
+            return jsonify({"error": "No current extraction to accept"}), 400
+        
+        # Load current line layers
+        line_layers = np.array(Image.open(current_line_layers))
+        
+        # Save as numbered layer
+        layer_idx = accepted_count
+        Image.fromarray(line_layers).save(f"{save_dir}/images/{layer_idx}_{current_prompt}_lines.png")
+        save_mask_as_svg(line_layers, f"{save_dir}/svgs/{layer_idx}_{current_prompt}_lines.svg")
+        
+        # Update remaining masks
+        remaining_mask_path = f"{save_dir}/images/remaining_lines.png"
+        if os.path.exists(remaining_mask_path):
+            remaining_masks = np.array(Image.open(remaining_mask_path))
+        else:
+            all_lines_path = f"{save_dir}/images/all_lines.png"
+            remaining_masks = np.array(Image.open(all_lines_path))
+        
+        # Remove accepted lines from remaining
+        remaining_masks = remaining_masks * (line_layers == 0)
+        Image.fromarray(remaining_masks).save(remaining_mask_path)
+        
+        # Update session
+        session['iterative_accepted_count'] = accepted_count + 1
+        
+        # Clear current extraction
+        session.pop('current_line_layers', None)
+        session.pop('current_color_map', None)
+        session.pop('current_prompt', None)
+        
+        logger.info(f"Layer accepted: {layer_idx}_{current_prompt}")
+        
+        session_id = session.get('iterative_session_id')
+        
+        return jsonify({
+            "success": True,
+            "accepted_count": accepted_count + 1,
+            "prompt": current_prompt,
+            "message": "Layer accepted and saved",
+            "remaining_mask_url": f"/get-iterative-image/{session_id}/remaining"
+        })
+        
+    except Exception as e:
+        logger.error(f"Error accepting iteration: {str(e)}")
+        return jsonify({"error": f"Accept error: {str(e)}"}), 500
+
+
+@app.route("/reject-iteration", methods=["POST"])
+@require_api_token
+def reject_iteration():
+    """Reject current extraction result without saving.
+    
+    Simply clears the current extraction from session, allowing user to try
+    a different prompt.
+    
+    Request:
+        - Method: POST
+        - Content-Type: application/json
+        - Body: {} (empty, uses session data)
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {"success": true, "message": "Layer rejected"}
+    """
+    try:
+        # Clear current extraction
+        session.pop('current_line_layers', None)
+        session.pop('current_color_map', None)
+        session.pop('current_prompt', None)
+        
+        logger.info("Layer rejected")
+        
+        return jsonify({
+            "success": True,
+            "message": "Layer rejected"
+        })
+        
+    except Exception as e:
+        logger.error(f"Error rejecting iteration: {str(e)}")
+        return jsonify({"error": f"Reject error: {str(e)}"}), 500
+
+
+@app.route("/cancel-iteration", methods=["POST"])
+@require_api_token
+def cancel_iteration():
+    """Cancel the current iterative extraction session.
+    
+    Clears all session data related to the iterative extraction and allows
+    the user to start over. Does not save any results.
+    
+    Request:
+        - Method: POST
+        - Content-Type: application/json
+        - Body: {} (empty, uses session data)
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {"success": true, "message": "Session cancelled"}
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 500
+        - Body: {"error": "Error description"}
+    """
+    try:
+        # Clear all iterative session data
+        session.pop('iterative_session_id', None)
+        session.pop('iterative_save_dir', None)
+        session.pop('iterative_accepted_count', None)
+        session.pop('iterative_image_path', None)
+        session.pop('current_line_layers', None)
+        session.pop('current_color_map', None)
+        session.pop('current_prompt', None)
+        
+        logger.info("Iterative extraction session cancelled")
+        
+        return jsonify({
+            "success": True,
+            "message": "Session cancelled successfully"
+        })
+        
+    except Exception as e:
+        logger.error(f"Error cancelling iteration: {str(e)}")
+        return jsonify({"error": f"Cancel error: {str(e)}"}), 500
+
+
+@app.route("/end-iteration", methods=["POST"])
+@require_api_token
+def end_iteration():
+    """Finalize iterative extraction and create downloadable ZIP.
+    
+    Saves any remaining lines, creates a colored visualization, and packages
+    all accepted layers into a ZIP file for download.
+    
+    Request:
+        - Method: POST
+        - Content-Type: application/json
+        - Body: {} (empty, uses session data)
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {
+            "success": true,
+            "total_layers": 5,
+            "download_ready": true,
+            "message": "Extraction completed"
+          }
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 400 or 500
+        - Body: {"error": "Error description"}
+    """
+    try:
+        # Validate session
+        save_dir = session.get('iterative_save_dir')
+        accepted_count = session.get('iterative_accepted_count', 0)
+        image_path = session.get('iterative_image_path')
+        
+        if not save_dir:
+            return jsonify({"error": "No active session"}), 400
+        
+        # Load original image for coloring
+        image = Image.open(image_path).convert("RGB")
+        image_arr = np.array(image)
+        color_map = np.zeros_like(image_arr)
+        
+        # Collect all accepted layers and color them
+        SVG_DIR = Path(save_dir) / "svgs"
+        IMG_DIR = Path(save_dir) / "images"
+        
+        for idx in range(accepted_count):
+            # Find layer file (we don't know the exact prompt name)
+            layer_files = list(IMG_DIR.glob(f"{idx}_*_lines.png"))
+            if layer_files:
+                layer = np.array(Image.open(layer_files[0]))
+                color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+                if layer.ndim == 2:
+                    color_map[layer > 0] = color
+                else:
+                    color_map[layer[:, :, 0] > 0] = color
+        
+        # Save remaining lines if any exist
+        remaining_mask_path = f"{save_dir}/images/remaining_lines.png"
+        if os.path.exists(remaining_mask_path):
+            remaining_masks = np.array(Image.open(remaining_mask_path))
+            if np.sum(remaining_masks > 0) > 10:
+                save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/remaining_lines.svg")
+                color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+                if remaining_masks.ndim == 2:
+                    color_map[remaining_masks > 0] = color
+                else:
+                    color_map[remaining_masks[:, :, 0] > 0] = color
+        
+        # Save colored visualization
+        colored_img = Image.fromarray(color_map)
+        colored_img.save(f"{save_dir}/images/colored_lines.png")
+        
+        # Create ZIP file
+        svg_files = list(SVG_DIR.glob("*.svg"))
+        img_files = list(IMG_DIR.glob("*.png"))
+        
+        zip_path = f"{save_dir}/iterative_result.zip"
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            # Add SVG files
+            for svg_file in svg_files:
+                zf.write(svg_file, arcname=f"svgs/{svg_file.name}")
+            
+            # Add image files
+            for img_file in img_files:
+                zf.write(img_file, arcname=f"images/{img_file.name}")
+            
+            # Add original image
+            zf.write(image_path, arcname="original.png")
+        
+        # Store ZIP info in session
+        session['iterative_zip_path'] = zip_path
+        session['iterative_zip_filename'] = f"iterative_result_{session.get('iterative_session_id')}.zip"
+        
+        logger.info(f"Iterative extraction completed with {accepted_count} layers")
+        
+        return jsonify({
+            "success": True,
+            "total_layers": accepted_count,
+            "download_ready": True,
+            "message": f"Extraction completed with {accepted_count} layers"
+        })
+        
+    except Exception as e:
+        logger.error(f"Error ending iteration: {str(e)}")
+        return jsonify({"error": f"Finalization error: {str(e)}"}), 500
+
+
+@app.route("/get-iterative-image/<session_id>/<image_type>", methods=["GET"])
+@require_api_token
+def get_iterative_image(session_id, image_type):
+    """Get original image or remaining mask for iterative extraction display.
+    
+    Args:
+        session_id: The session ID for the extraction
+        image_type: Either 'original' or 'remaining'
+    
+    Request:
+        - Method: GET
+        - URL params: session_id, image_type
+    
+    Response (Success):
+        - Content-Type: image/png
+        - Body: Image file
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 404 or 500
+        - Body: {"error": "Description"}
+    """
+    try:
+        # Validate session
+        current_session_id = session.get('iterative_session_id')
+        if current_session_id != session_id:
+            return jsonify({"error": "Invalid session"}), 403
+        
+        save_dir = session.get('iterative_save_dir')
+        if not save_dir:
+            return jsonify({"error": "No active session"}), 404
+        
+        if image_type == 'original':
+            image_path = f"{save_dir}/original.png"
+        elif image_type == 'remaining':
+            remaining_path = f"{save_dir}/images/remaining_lines.png"
+            if os.path.exists(remaining_path):
+                image_path = remaining_path
+            else:
+                # First iteration - use all lines
+                image_path = f"{save_dir}/images/all_lines.png"
+        else:
+            return jsonify({"error": "Invalid image type"}), 400
+        
+        if not os.path.exists(image_path):
+            return jsonify({"error": "Image not found"}), 404
+        
+        return send_file(image_path, mimetype="image/png")
+        
+    except Exception as e:
+        logger.error(f"Error getting iterative image: {str(e)}")
+        return jsonify({"error": f"Image retrieval error: {str(e)}"}), 500
+
+
+@app.route("/download-iterative-zip", methods=["GET"])
+@require_api_token
+def download_iterative_zip():
+    """Download ZIP file from iterative extraction session.
+    
+    Retrieves the ZIP file created during end-iteration and serves it for download.
+    
+    Request:
+        - Method: GET
+        - Headers: Must include session cookie
+    
+    Response (Success):
+        - Content-Type: application/zip
+        - Content-Disposition: attachment
+        - Body: ZIP file containing all accepted layers
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 404 or 500
+        - Body: {"error": "Description"}
+    """
+    try:
+        zip_path = session.get('iterative_zip_path')
+        zip_filename = session.get('iterative_zip_filename', 'iterative_result.zip')
+        
+        if not zip_path or not os.path.exists(zip_path):
+            return jsonify({"error": "No ZIP file available. Please complete extraction first."}), 404
+        
+        logger.info(f"Serving iterative ZIP file: {zip_path}")
+        return send_file(
+            zip_path,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=zip_filename,
+        )
+        
+    except Exception as e:
+        logger.error(f"Error downloading iterative ZIP: {str(e)}")
         return jsonify({"error": f"Download error: {str(e)}"}), 500
 
 

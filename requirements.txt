@@ -222,7 +222,6 @@ rignore==0.7.6
 rpds-py==0.30.0
 rsa==4.9.1
 safetensors==0.7.0
--e git+https://github.com/facebookresearch/sam3.git@7b89b8fc3fa0ae8d09d9b17a284b5299e238b1b0#egg=sam3
 scikit-image==0.26.0
 scikit-learn==1.8.0
 scipy==1.16.3

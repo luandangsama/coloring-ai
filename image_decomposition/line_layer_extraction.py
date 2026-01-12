@@ -206,6 +206,52 @@ def load_sam_model():
     processor = Sam3Processor.from_pretrained("facebook/sam3")
     return model, processor, device
 
+def extract_line_layer(image, text, remaining_masks, save_path: str, model=None, processor=None, device=None):
+    """Extract line layers from image using SAM model.
+    
+    Args:
+        image: PIL Image input
+        save_path: Path to save the output SVG
+    """
+
+    ## Load SAM model if not provided
+    if model is None or processor is None:
+        model, processor, device = load_sam_model()
+    elif device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    
+    # Segment using text prompt
+    inputs = processor(images=image, text=text, return_tensors="pt").to(device)
+    with torch.no_grad():
+        outputs = model(**inputs)
+
+        results = processor.post_process_instance_segmentation(
+                outputs,
+                threshold=0.5,
+                mask_threshold=0.5,
+                target_sizes=inputs.get("original_sizes").tolist()
+            )[0]
+        print(f"Extracted {len(results['masks'])} masks for label: {text}")
+        if len(results['masks']) == 0:
+            return None, None
+
+        masks = results['masks'].cpu().numpy().astype(np.uint8)
+        dist = distance_transform_edt(1 - masks)
+        expanded_mask = dist <= 5   # expand masks by 5 pixels to cover lines better
+        all_masks = np.sum(expanded_mask, axis=0, keepdims=False) > 0
+        
+        line_layers =  all_masks[:, :, np.newaxis] * remaining_masks
+
+        color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+        color_map = np.zeros_like(remaining_masks)
+        color_map[line_layers[:, :, 0] > 0] = color
+
+        # Image.fromarray(line_layers).save(f"{save_path}/images/{text}_lines.png")
+        # save_mask_as_svg(line_layers, f"{save_path}/svgs/{text}_lines.svg")
+
+        return Image.fromarray(color_map), line_layers
+
+
 def extract_line_layers(image_path: str, model=None, processor=None, device=None):
     """Extract line layers from image using SAM model.
     
