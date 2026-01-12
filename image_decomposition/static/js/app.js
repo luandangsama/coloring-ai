@@ -215,6 +215,14 @@ function handleFile(file, tab = 'coloring') {
   setStatus(`✓ Image ready (${formatFileSize(file.size)}). Click a button to process.`, false, true, tab);
   processBtn.disabled = false;
   downloadZipBtn.disabled = false;
+  
+  // Hide cost text when new image is selected for line tab
+  if (tab === 'line') {
+    const costTextElement = document.getElementById('costTextLine');
+    if (costTextElement) {
+      costTextElement.style.display = 'none';
+    }
+  }
 }
 
 /**
@@ -234,9 +242,25 @@ async function processImage(tab = 'coloring') {
   downloadZipBtn.disabled = true;
   setStatus("⏳ Processing preview...", false, false, tab);
   showSpinner(processBtn);
+  
+  // Hide cost text for line decomposition when starting new request
+  if (tab === 'line') {
+    const costTextElement = document.getElementById('costTextLine');
+    if (costTextElement) {
+      costTextElement.style.display = 'none';
+    }
+  }
 
   const formData = new FormData();
   formData.append("image", currentFile);
+  
+  // Add MLLM model selection for line decomposition
+  if (tab === 'line') {
+    const mllmModelSelect = document.getElementById('mllmModelSelect');
+    if (mllmModelSelect) {
+      formData.append("mllm_model", mllmModelSelect.value);
+    }
+  }
 
   try {
     const res = await fetch(endpoint, {
@@ -254,6 +278,27 @@ async function processImage(tab = 'coloring') {
     processedImage.src = url;
     processedImage.classList.remove("hidden");
     setStatus("✓ Preview ready!", false, true, tab);
+    
+    // Fetch and display cost for line decomposition
+    if (tab === 'line') {
+      try {
+        const costRes = await fetch('/get-line-cost', {
+          credentials: 'same-origin'
+        });
+        if (costRes.ok) {
+          const costData = await costRes.json();
+          const costTextElement = document.getElementById('costTextLine');
+          if (costTextElement && costData.formatted) {
+            costTextElement.textContent = `Cost: ${costData.formatted}`;
+            costTextElement.style.display = 'inline';
+          }
+        } else {
+          console.error('Failed to fetch cost:', costRes.status, costRes.statusText);
+        }
+      } catch (costErr) {
+        console.error('Error fetching cost:', costErr);
+      }
+    }
   } catch (err) {
     console.error(err);
     setStatus(`❌ Error: ${err.message}`, true, false, tab);
@@ -423,6 +468,17 @@ function initializeEventListeners() {
   // Button click handlers
   processBtnLine.addEventListener("click", () => processImage('line'));
   downloadZipBtnLine.addEventListener("click", () => downloadZip('line'));
+  
+  // Hide cost text when MLLM model is changed
+  const mllmModelSelect = document.getElementById('mllmModelSelect');
+  if (mllmModelSelect) {
+    mllmModelSelect.addEventListener('change', () => {
+      const costTextElement = document.getElementById('costTextLine');
+      if (costTextElement) {
+        costTextElement.style.display = 'none';
+      }
+    });
+  }
 
   // === Iterative Tab Event Listeners ===
   

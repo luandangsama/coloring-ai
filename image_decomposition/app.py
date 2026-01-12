@@ -542,6 +542,14 @@ def process_line():
         if not is_valid:
             return jsonify({"error": result}), 400
         
+        # Get the MLLM model selection from request, default to gemini-2.5-flash
+        mllm_model = request.form.get("mllm_model", "gemini-2.5-flash")
+        
+        # Validate the model selection
+        valid_models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3-flash-preview"]
+        if mllm_model not in valid_models:
+            return jsonify({"error": f"Invalid MLLM model. Must be one of: {', '.join(valid_models)}"}), 400
+        
         img = result
         td = datetime.now()
         save_dir = f"data/line_decompose/{td.strftime('%Y%m%d%H%M')}"
@@ -555,8 +563,15 @@ def process_line():
             temp_path = f"{save_dir}/original.png"
             img.save(temp_path)
             
-            # Process and Generate line layers (using pre-loaded model)
-            out_img = extract_line_layers(temp_path, SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE)
+            # Process and Generate line layers (using pre-loaded model and selected MLLM)
+            logger.info(f"Processing with MLLM model: {mllm_model}")
+            results = extract_line_layers(temp_path, SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE, mllm_model=mllm_model)
+            out_img = results['colored_img']
+            cost = results.get('cost', 0.0)
+            
+            # Store cost in session for display
+            session['line_cost'] = cost
+            logger.info(f"Processing cost: ${cost:.6f}")
             
             # Collect SVG files and images
             SVG_DIR = BASE_DIR / save_dir / "svgs"
@@ -599,6 +614,40 @@ def process_line():
     except Exception as e:
         logger.error(f"Error processing line image: {str(e)}")
         return jsonify({"error": f"Processing error: {str(e)}"}), 500
+
+
+@app.route("/get-line-cost", methods=["GET"])
+@require_api_token
+def get_line_cost():
+    """Get the cost of the most recent line layer extraction.
+    
+    Request:
+        - Method: GET
+        - Headers: Must include session cookie
+    
+    Response (Success):
+        - Content-Type: application/json
+        - Body: {"cost": 0.001234, "formatted": "$0.001234"}
+    
+    Response (Error):
+        - Content-Type: application/json
+        - Status: 404
+        - Body: {"error": "No cost available"}
+    """
+    try:
+        cost = session.get('line_cost')
+        
+        if cost is None:
+            return jsonify({"error": "No cost available. Please process an image first."}), 404
+        
+        return jsonify({
+            "cost": cost,
+            "formatted": f"${cost:.6f}"
+        })
+    
+    except Exception as e:
+        logger.error(f"Error getting line cost: {str(e)}")
+        return jsonify({"error": f"Error: {str(e)}"}), 500
 
 
 @app.route("/download-line-zip", methods=["GET"])

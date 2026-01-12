@@ -8,7 +8,6 @@ You are given a single line-art image (black-and-white, outline only). Generate 
 5. Only include parts that are clearly visible and separable
 6. Use consistent naming conventions
 7. Do not infer hidden parts
-8. Do not overlook small details
 
 **Style Handling**
 1. Line-art / cartoon: Segment based on enclosed outlines, not realism
