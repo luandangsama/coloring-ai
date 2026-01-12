@@ -10,7 +10,40 @@ http://localhost:5001
 
 ## Authentication
 
-Currently, no authentication is required for API endpoints.
+**All processing endpoints require API token authentication.**
+
+There are two ways to access the application:
+
+1. **Web UI Access**: Username/password login via `/login` (session-based)
+2. **API Access**: Token-based authentication via `X-API-Token` header
+
+### Getting an API Token
+
+1. Log in to the web interface at `/login` (default: admin/admin123)
+2. Navigate to `/api/generate-token` or click "Generate API Token" in the UI
+3. Copy the generated token
+4. Include the token in the `X-API-Token` header for all API requests
+
+### Using the Token
+
+```bash
+curl -X POST http://localhost:5001/process \
+  -H "X-API-Token: your_token_here" \
+  -F "image=@image.png"
+```
+
+**Protected Endpoints** (require token):
+- `/process` - Coloring decomposition
+- `/download-zip` - Download coloring results
+- `/process-line` - Line layer extraction
+- `/get-line-cost` - Get processing cost estimate
+- `/download-line-zip` - Download line results
+- All iterative extraction endpoints
+
+**Public Endpoints** (no token required):
+- `/` - Home page (requires login for web UI)
+- `/login` - Login page
+- `/logout` - Logout
 
 ## Rate Limiting
 
@@ -38,15 +71,66 @@ curl http://localhost:5001/
 
 ---
 
-### 2. Process Image for Coloring Decomposition
+### 2. Generate API Token
+
+#### `GET /api/generate-token` or `POST /api/generate-token`
+
+**Authentication**: Requires web UI login (session-based)
+
+Generates a new API token for the authenticated user.
+
+**Response (Success):**
+```json
+{
+  "token": "col_1a2b3c4d5e6f7g8h9i0j",
+  "message": "Token generated successfully"
+}
+```
+
+**Example:**
+```bash
+curl http://localhost:5001/api/generate-token \
+  -H "Cookie: session=your_session_cookie"
+```
+
+---
+
+### 3. List API Tokens
+
+#### `GET /api/tokens`
+
+**Authentication**: Requires web UI login (session-based)
+
+Returns all active API tokens for the authenticated user.
+
+**Response:**
+```json
+{
+  "tokens": [
+    {
+      "token": "col_1a2b3c4d5e6f...",
+      "created_at": "2026-01-12T10:30:00",
+      "last_used": "2026-01-12T14:25:00"
+    }
+  ]
+}
+```
+
+---
+
+### 4. Process Image for Coloring Decomposition
 
 #### `POST /process`
+
+**Authentication**: Required (`X-API-Token` header)
 
 Processes an uploaded image to extract coloring layers using connected component analysis.
 
 **Request:**
 
 - **Content-Type**: `multipart/form-data`
+- **Headers**: 
+  - `X-API-Token`: Your API token (required)
 - **Body Parameters**:
   - `image` (required): Image file to process
     - Max size: 50 MB
@@ -88,6 +172,7 @@ Processes an uploaded image to extract coloring layers using connected component
 **Example:**
 ```bash
 curl -X POST http://localhost:5001/process \
+  -H "X-API-Token: your_token_here" \
   -F "image=@/path/to/image.png" \
   --output preview.png
 ```
@@ -96,9 +181,12 @@ curl -X POST http://localhost:5001/process \
 ```python
 import requests
 
+headers = {'X-API-Token': 'your_token_here'}
+
 with open('image.png', 'rb') as f:
     response = requests.post(
         'http://localhost:5001/process',
+        headers=headers,
         files={'image': f}
     )
     
@@ -111,17 +199,21 @@ else:
 
 ---
 
-### 3. Download Coloring Decomposition Results
+### 5. Download Coloring Decomposition Results
 
 #### `GET /download-zip`
+
+**Authentication**: Required (`X-API-Token` header)
 
 Downloads a ZIP file containing all SVG layers and images from the most recent coloring decomposition.
 
 **Request:**
 
 - **Method**: `GET`
+- **Headers**: 
+  - `X-API-Token`: Your API token (required)
 - **Parameters**: None
-- **Requires**: Previous successful call to `/process` in the same session
+- **Requires**: Previous successful call to `/process`
 
 **Response (Success):**
 
@@ -147,7 +239,7 @@ Downloads a ZIP file containing all SVG layers and images from the most recent c
 **Example:**
 ```bash
 curl http://localhost:5001/download-zip \
-  -H "Cookie: session=[session_cookie]" \
+  -H "X-API-Token: your_token_here" \
   --output results.zip
 ```
 
@@ -155,17 +247,24 @@ curl http://localhost:5001/download-zip \
 ```python
 import requests
 
-session = requests.Session()
+headers = {'X-API-Token': 'your_token_here'}
 
 # First process an image
 with open('image.png', 'rb') as f:
-    session.post(
+    requests.post(
         'http://localhost:5001/process',
+        headers=headers,
+        files={'image': f}
+    )
+
         files={'image': f}
     )
 
 # Then download the results
-response = session.get('http://localhost:5001/download-zip')
+response = requests.get(
+    'http://localhost:5001/download-zip',
+    headers=headers
+)
 if response.status_code == 200:
     with open('results.zip', 'wb') as f:
         f.write(response.content)
@@ -173,15 +272,19 @@ if response.status_code == 200:
 
 ---
 
-### 4. Process Image for Line Layer Extraction
+### 6. Process Image for Line Layer Extraction
 
 #### `POST /process-line`
+
+**Authentication**: Required (`X-API-Token` header)
 
 Processes an uploaded image to extract line layers using AI-powered segmentation (SAM3 and Gemini).
 
 **Request:**
 
 - **Content-Type**: `multipart/form-data`
+- **Headers**: 
+  - `X-API-Token`: Your API token (required)
 - **Body Parameters**:
   - `image` (required): Image file to process
     - Max size: 50 MB
@@ -221,17 +324,21 @@ Processes an uploaded image to extract line layers using AI-powered segmentation
 **Example:**
 ```bash
 curl -X POST http://localhost:5001/process-line \
-  -F "image=@/path/to/line_art.png" \
-  --output line_preview.png
+  -H "X-API-Token: your_token_here" \
+  -F "image=@/path/to/image.png" \
+  --output preview.png
 ```
 
 **Example (Python):**
 ```python
 import requests
 
-with open('line_art.png', 'rb') as f:
+headers = {'X-API-Token': 'your_token_here'}
+
+with open('image.png', 'rb') as f:
     response = requests.post(
         'http://localhost:5001/process-line',
+        headers=headers,
         files={'image': f}
     )
     
@@ -242,17 +349,46 @@ if response.status_code == 200:
 
 ---
 
-### 5. Download Line Layer Results
+### 7. Get Line Processing Cost Estimate
+
+#### `GET /get-line-cost`
+
+**Authentication**: Required (`X-API-Token` header)
+
+Returns an estimate of the Gemini API cost for the most recent line extraction.
+
+**Response:**
+```json
+{
+  "cost_usd": 0.0001234,
+  "input_tokens": 1024,
+  "output_tokens": 50
+}
+```
+
+**Example:**
+```bash
+curl http://localhost:5001/get-line-cost \
+  -H "X-API-Token: your_token_here"
+```
+
+---
+
+### 8. Download Line Layer Results
 
 #### `GET /download-line-zip`
+
+**Authentication**: Required (`X-API-Token` header)
 
 Downloads a ZIP file containing all line layer SVGs and images from the most recent line decomposition.
 
 **Request:**
 
 - **Method**: `GET`
+- **Headers**: 
+  - `X-API-Token`: Your API token (required)
 - **Parameters**: None
-- **Requires**: Previous successful call to `/process-line` in the same session
+- **Requires**: Previous successful call to `/process-line`
 
 **Response (Success):**
 
@@ -284,9 +420,62 @@ Downloads a ZIP file containing all line layer SVGs and images from the most rec
 **Example:**
 ```bash
 curl http://localhost:5001/download-line-zip \
-  -H "Cookie: session=[session_cookie]" \
+  -H "X-API-Token: your_token_here" \
   --output line_results.zip
 ```
+
+**Example (Python):**
+```python
+import requests
+
+headers = {'X-API-Token': 'your_token_here'}
+
+response = requests.get(
+    'http://localhost:5001/download-line-zip',
+    headers=headers
+)
+
+if response.status_code == 200:
+    with open('line_results.zip', 'wb') as f:
+        f.write(response.content)
+```
+
+---
+
+## Iterative Line Extraction
+
+The API provides iterative line extraction endpoints for step-by-step processing with user feedback.
+
+### 9. Start Iterative Extraction
+
+#### `POST /start-iterative-extraction`
+
+**Authentication**: Required (`X-API-Token` header)
+
+Starts an iterative extraction session.
+
+**Request:**
+- `image`: Image file (multipart/form-data)
+
+**Response:**
+```json
+{
+  "session_id": "unique_session_id",
+  "original_path": "path/to/original.png"
+}
+```
+
+### 10-16. Other Iterative Endpoints
+
+The following iterative endpoints are available (all require `X-API-Token` header):
+
+- `POST /extract-iteration` - Extract with a prompt
+- `POST /accept-iteration` - Accept current result
+- `POST /reject-iteration` - Reject current result
+- `POST /cancel-iteration` - Cancel session
+- `POST /end-iteration` - Finalize session
+- `GET /get-iterative-image/<session_id>/<image_type>` - Get session images
+- `GET /download-iterative-zip` - Download final ZIP
 
 ---
 
@@ -296,6 +485,8 @@ curl http://localhost:5001/download-line-zip \
 
 - `200 OK` - Request successful
 - `400 Bad Request` - Invalid input (file type, size, format)
+- `401 Unauthorized` - Missing or invalid API token
+- `403 Forbidden` - Valid token but insufficient permissions
 - `404 Not Found` - Resource not found (e.g., no ZIP available)
 - `413 Request Entity Too Large` - File size exceeds 50MB limit
 - `500 Internal Server Error` - Server-side processing error
@@ -409,14 +600,15 @@ data/
 import requests
 from pathlib import Path
 
-# Create session to maintain cookies
-session = requests.Session()
+# API configuration
 base_url = "http://localhost:5001"
+headers = {'X-API-Token': 'your_token_here'}
 
 # 1. Upload and process image for coloring
 with open("input.png", "rb") as f:
-    response = session.post(
+    response = requests.post(
         f"{base_url}/process",
+        headers=headers,
         files={"image": f}
     )
 
@@ -426,7 +618,10 @@ if response.status_code == 200:
     print("✓ Processing successful")
     
     # 2. Download results
-    response = session.get(f"{base_url}/download-zip")
+    response = requests.get(
+        f"{base_url}/download-zip",
+        headers=headers
+    )
     if response.status_code == 200:
         Path("results.zip").write_bytes(response.content)
         print("✓ Download successful")
@@ -435,8 +630,9 @@ else:
 
 # 3. Process for line layers (optional)
 with open("input.png", "rb") as f:
-    response = session.post(
+    response = requests.post(
         f"{base_url}/process-line",
+        headers=headers,
         files={"image": f}
     )
 
@@ -444,7 +640,10 @@ if response.status_code == 200:
     Path("line_preview.png").write_bytes(response.content)
     
     # Download line results
-    response = session.get(f"{base_url}/download-line-zip")
+    response = requests.get(
+        f"{base_url}/download-line-zip",
+        headers=headers
+    )
     Path("line_results.zip").write_bytes(response.content)
 ```
 
@@ -453,19 +652,23 @@ if response.status_code == 200:
 ## Security Considerations
 
 ### Current Implementation
-- ✅ File size validation
-- ✅ File type validation
-- ✅ Image dimension validation
-- ✅ Session-based access control for downloads
+- ✅ File size validation (50MB limit)
+- ✅ File type validation (image formats only)
+- ✅ Image dimension validation (10x10 to 10000x10000)
+- ✅ **API token authentication** for all processing endpoints
+- ✅ **Session-based authentication** for web UI
+- ✅ **Password hashing** (SHA256) for user credentials
+- ✅ Token-based access control for downloads
 
 ### Recommended for Production
-- ❌ Rate limiting
-- ❌ API authentication
-- ❌ Input sanitization for filenames
-- ❌ CORS configuration
-- ❌ HTTPS enforcement
-- ❌ Request timeout limits
-- ❌ Antivirus scanning of uploads
+- ⚠️ Rate limiting (not currently implemented)
+- ⚠️ Input sanitization for filenames
+- ⚠️ CORS configuration
+- ⚠️ HTTPS enforcement
+- ⚠️ Request timeout limits
+- ⚠️ Antivirus scanning of uploads
+- ⚠️ Token expiration and rotation
+- ⚠️ Stronger password hashing (bcrypt/argon2)
 
 ---
 
@@ -473,9 +676,17 @@ if response.status_code == 200:
 
 ### Common Issues
 
+**Issue**: `"Missing or invalid API token"`
+- **Cause**: Request made without X-API-Token header or with invalid token
+- **Solution**: Generate a token via `/api/generate-token` and include it in the header
+
 **Issue**: `"No ZIP file available"`
 - **Cause**: Trying to download before processing
 - **Solution**: Call `/process` or `/process-line` first
+
+**Issue**: 401 Unauthorized
+- **Cause**: Missing or invalid API token
+- **Solution**: Check that `X-API-Token` header is correctly set with a valid token
 
 **Issue**: 413 File Too Large
 - **Cause**: Image exceeds 50MB

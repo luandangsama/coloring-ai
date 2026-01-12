@@ -657,30 +657,37 @@ class ImageProcessor {
 
 ### Current Security Measures
 
-1. **File Validation**
+1. **Authentication**
+   - **Web UI**: Username/password login with session management
+   - **API Access**: Token-based authentication (`X-API-Token` header)
+   - **Password Hashing**: SHA-256 hashing for stored passwords
+   - **Token Generation**: Secure random token generation with `col_` prefix
+
+2. **File Validation**
    - Extension whitelist
    - MIME type checking (via PIL)
    - Size limits (50MB)
    - Dimension validation
 
-2. **Input Sanitization**
+3. **Input Sanitization**
    - No user-provided filenames in filesystem
    - Generated timestamped directories
    - Session-based access control for downloads
 
-3. **Session Management**
+4. **Session Management**
    - Secure session cookies
-   - Random secret key generation
+   - Flask-Login integration
+   - Protected endpoints with `@login_required` and `@require_api_token` decorators
 
 ### Security Gaps (For Production)
 
 1. **Missing:**
    - Rate limiting
-   - API authentication
+   - Token expiration and rotation
    - HTTPS enforcement
    - CORS configuration
    - Antivirus scanning
-   - Input sanitization for API responses
+   - Stronger password hashing (bcrypt/argon2 instead of SHA-256)
 
 2. **Recommendations:**
    ```python
@@ -692,6 +699,11 @@ class ImageProcessor {
    @app.route("/process")
    def process():
        ...
+   
+   # Use stronger password hashing
+   from argon2 import PasswordHasher
+   ph = PasswordHasher()
+   hashed = ph.hash(password)
    ```
 
 3. **File Storage:**
@@ -849,6 +861,6 @@ The system is production-ready for moderate loads but would benefit from async p
 
 ---
 
-**Document Version:** 1.0  
-**Last Updated:** January 11, 2026  
+**Document Version:** 1.1  
+**Last Updated:** January 12, 2026  
 **Maintainer:** Coloring AI Team

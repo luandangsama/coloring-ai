@@ -23,6 +23,8 @@ cd image_decomposition && python app.py
 
 Open `http://localhost:5001` 🎉
 
+**Login:** `admin` / `admin123` (change this immediately!)
+
 ---
 
 ## What Does It Do?
@@ -121,9 +123,13 @@ ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'}
 
 ## API Quick Reference
 
+**Note:** All API endpoints require authentication. Generate a token via the web UI or use session cookies.
+
 ### Process Image (Coloring)
 ```bash
+# With API token (recommended)
 curl -X POST http://localhost:5001/process \
+  -H "X-API-Token: your_token_here" \
   -F "image=@image.png" \
   --output preview.png
 ```
@@ -131,7 +137,7 @@ curl -X POST http://localhost:5001/process \
 ### Download Results
 ```bash
 curl http://localhost:5001/download-zip \
-  -H "Cookie: session=..." \
+  -H "X-API-Token: your_token_here" \
   --output results.zip
 ```
 
@@ -139,19 +145,33 @@ curl http://localhost:5001/download-zip \
 ```python
 import requests
 
-session = requests.Session()
+headers = {'X-API-Token': 'your_token_here'}
 
 # Upload and process
 with open('image.png', 'rb') as f:
-    r = session.post('http://localhost:5001/process', files={'image': f})
+    r = requests.post(
+        'http://localhost:5001/process',
+        headers=headers,
+        files={'image': f}
+    )
     with open('preview.png', 'wb') as out:
         out.write(r.content)
 
 # Download ZIP
-r = session.get('http://localhost:5001/download-zip')
+r = requests.get(
+    'http://localhost:5001/download-zip',
+    headers=headers
+)
 with open('results.zip', 'wb') as f:
     f.write(r.content)
 ```
+
+**Getting an API Token:**
+1. Log in to the web interface
+2. Click "Generate API Token"
+3. Copy and save the token securely
+
+See [Authentication Guide](AUTHENTICATION.md) for details.
 
 ---
 
