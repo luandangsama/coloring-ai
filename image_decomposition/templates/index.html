@@ -158,6 +158,22 @@
     </div>
   </div>
 
+  <!-- Cancel Confirmation Modal -->
+  <div id="cancelModal" class="modal-overlay hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modalTitle">Confirm Cancellation</h3>
+      </div>
+      <div class="modal-body">
+        <p id="modalMessage">Are you sure you want to cancel the current session?</p>
+      </div>
+      <div class="modal-actions">
+        <button id="modalCancelBtn" class="modal-btn modal-btn-cancel">Cancel</button>
+        <button id="modalOkBtn" class="modal-btn modal-btn-ok">OK</button>
+      </div>
+    </div>
+  </div>
+
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

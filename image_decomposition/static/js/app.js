@@ -43,6 +43,13 @@ const acceptedCount = document.getElementById("acceptedCount");
 const originalImageDisplay = document.getElementById("originalImageDisplay");
 const remainingMaskDisplay = document.getElementById("remainingMaskDisplay");
 
+// Modal elements
+const cancelModal = document.getElementById("cancelModal");
+const modalTitle = document.getElementById("modalTitle");
+const modalMessage = document.getElementById("modalMessage");
+const modalCancelBtn = document.getElementById("modalCancelBtn");
+const modalOkBtn = document.getElementById("modalOkBtn");
+
 // Configuration
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/webp'];
@@ -92,6 +99,46 @@ function setStatus(message, isError = false, isSuccess = false, tab = 'coloring'
   statusText.textContent = message;
   statusText.classList.toggle("error", isError);
   statusText.classList.toggle("success", isSuccess);
+}
+
+/**
+ * Shows a custom confirmation modal
+ * @param {string} message - Message to display in the modal
+ * @returns {Promise<boolean>} Promise that resolves to true if OK clicked, false if Cancel clicked
+ */
+function showConfirmModal(message) {
+  return new Promise((resolve) => {
+    modalMessage.textContent = message;
+    cancelModal.classList.remove("hidden");
+    
+    const handleOk = () => {
+      cancelModal.classList.add("hidden");
+      cleanup();
+      resolve(true);
+    };
+    
+    const handleCancel = () => {
+      cancelModal.classList.add("hidden");
+      cleanup();
+      resolve(false);
+    };
+    
+    const handleOverlayClick = (e) => {
+      if (e.target === cancelModal) {
+        handleCancel();
+      }
+    };
+    
+    const cleanup = () => {
+      modalOkBtn.removeEventListener("click", handleOk);
+      modalCancelBtn.removeEventListener("click", handleCancel);
+      cancelModal.removeEventListener("click", handleOverlayClick);
+    };
+    
+    modalOkBtn.addEventListener("click", handleOk);
+    modalCancelBtn.addEventListener("click", handleCancel);
+    cancelModal.addEventListener("click", handleOverlayClick);
+  });
 }
 
 /**
@@ -640,7 +687,8 @@ async function acceptIteration() {
  */
 async function endIteration() {
   if (iterativeAcceptedLayers.length === 0) {
-    if (!confirm("No layers accepted yet. Do you want to end without saving anything?")) {
+    const confirmed = await showConfirmModal("No layers accepted yet. Do you want to end without saving anything?");
+    if (!confirmed) {
       return;
     }
   }
@@ -737,7 +785,9 @@ async function cancelIteration() {
     ? `You have ${iterativeAcceptedLayers.length} accepted layer(s). Are you sure you want to cancel without downloading?`
     : "Are you sure you want to cancel the current session?";
   
-  if (!confirm(confirmMessage)) {
+  // Show custom modal instead of browser confirm
+  const confirmed = await showConfirmModal(confirmMessage);
+  if (!confirmed) {
     return;
   }
 

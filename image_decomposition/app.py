@@ -1195,4 +1195,4 @@ def request_entity_too_large(error):
 if __name__ == "__main__":
     if not os.path.exists("data"):
         os.makedirs("data")
-    app.run(debug=True, port=5001)
+    app.run(debug=False, port=5001)
