@@ -552,7 +552,7 @@ def process_line():
         
         img = result
         td = datetime.now()
-        save_dir = f"data/line_decompose/{td.strftime('%Y%m%d%H%M')}"
+        save_dir = f"data/line_decompose/{td.strftime('%Y%m%d%H%M%S')}"
         
         try:
             os.makedirs(save_dir, exist_ok=True)
@@ -565,7 +565,7 @@ def process_line():
             
             # Process and Generate line layers (using pre-loaded model and selected MLLM)
             logger.info(f"Processing with MLLM model: {mllm_model}")
-            results = extract_line_layers(temp_path, SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE, mllm_model=mllm_model)
+            results = extract_line_layers(temp_path, save_dir, SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE, mllm_model=mllm_model)
             out_img = results['colored_img']
             cost = results.get('cost', 0.0)
             

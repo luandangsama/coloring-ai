@@ -275,7 +275,7 @@ def extract_line_layer(image, text, remaining_masks, save_path: str, model=None,
 
         return Image.fromarray(color_map), line_layers
 
-def extract_line_layers(image_path: str, model=None, processor=None, device=None, mllm_model='gemini-2.5-flash'):
+def extract_line_layers(image_path: str, save_dir: str, model=None, processor=None, device=None, mllm_model='gemini-2.5-flash'):
     """Extract line layers from image using SAM model.
     
     Args:
@@ -299,12 +299,7 @@ def extract_line_layers(image_path: str, model=None, processor=None, device=None
     results = labels_extraction(image_bytes.getvalue(), model=mllm_model)
     labels = results.get('labels') or []
     cost = results.get('cost') or 0.0
-
-    td = datetime.now()
-    save_dir  = f"data/line_decompose/{td.strftime('%Y%m%d%H%M')}"
-    os.makedirs(save_dir, exist_ok=True)
-    os.makedirs(f"{save_dir}/svgs", exist_ok=True)
-    os.makedirs(f"{save_dir}/images", exist_ok=True)
+    
     Image.fromarray(bw).save(f"{save_dir}/images/all_lines.png")
 
     if len(labels) == 0:
@@ -320,7 +315,7 @@ def extract_line_layers(image_path: str, model=None, processor=None, device=None
     remaining_masks = bw.copy()
     color_map = np.zeros_like(image_arr)
     num_masks = []
-    idx = 0
+    all_layers = []
     for label in labels:
         # Segment using text prompt
         inputs = processor(images=image, text=label, return_tensors="pt").to(device)
@@ -354,17 +349,30 @@ def extract_line_layers(image_path: str, model=None, processor=None, device=None
         color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
         color_map[line_layers[:, :, 0] > 0] = color
 
-        Image.fromarray(line_layers).save(f"{save_dir}/images/{idx}_{label}_lines.png")
+        ### Append into the list
+        all_layers.append((line_layers, label))
+
+    ### sort all_layers by the np.sum(element > 0)
+    all_layers = sorted(all_layers, key=lambda x: np.sum(x[0] > 0), reverse=True)
+    for idx, (line_layers, label) in enumerate(all_layers):
+        # Save as PNG with black lines on transparent background
+        line_mask = line_layers[:, :, 0] if line_layers.ndim == 3 else line_layers
+        rgba = np.zeros((line_mask.shape[0], line_mask.shape[1], 4), dtype=np.uint8)
+        rgba[line_mask > 0] = [0, 0, 0, 255]  # Black lines with full opacity
+        Image.fromarray(rgba, 'RGBA').save(f"{save_dir}/images/{idx}_{label}_lines.png")
         # Also save as SVG
         save_mask_as_svg(line_layers, f"{save_dir}/svgs/{idx}_{label}_lines.svg")
-        idx += 1
 
     print("Number of masks per label:", num_masks)
     # Save remaining lines
     if np.sum(remaining_masks > 0) > 10:
-        Image.fromarray(remaining_masks).save(f"{save_dir}/images/remaining_lines.png")
+        # Save as PNG with black lines on transparent background
+        rem_mask = remaining_masks[:, :, 0] if remaining_masks.ndim == 3 else remaining_masks
+        rem_rgba = np.zeros((rem_mask.shape[0], rem_mask.shape[1], 4), dtype=np.uint8)
+        rem_rgba[rem_mask > 0] = [0, 0, 0, 255]  # Black lines with full opacity
+        Image.fromarray(rem_rgba, 'RGBA').save(f"{save_dir}/images/{idx + 1}_remaining_lines.png")
         # Also save remaining lines as SVG
-        save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/remaining_lines.svg")
+        save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/{idx + 1}_remaining_lines.svg")
         color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
         color_map[remaining_masks[:, :, 0] > 0] = color
         
