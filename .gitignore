@@ -14,7 +14,7 @@ svgs/
 src/
 .env
 weights/
-
+env/
 # Authentication & Security
 image_decomposition/users.json
 image_decomposition/api_tokens.json

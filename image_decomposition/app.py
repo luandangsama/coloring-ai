@@ -1244,4 +1244,10 @@ def request_entity_too_large(error):
 if __name__ == "__main__":
     if not os.path.exists("data"):
         os.makedirs("data")
-    app.run(debug=False, port=5001)
+    ### add port as input argument
+    import argparse
+    parser = argparse.ArgumentParser(description="Image Decomposition Flask App")
+    parser.add_argument("--port", type=int, default=5002, help="Port to run the Flask app on")
+    args = parser.parse_args()
+    app.run(debug=False, port=args.port)
+
