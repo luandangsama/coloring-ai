@@ -138,6 +138,9 @@ GEMINI_API_KEY = os.getenv("GEMINI_APIKEY")
 with open("prompts/labels_extraction_prompt.txt", "r") as f:
     LABELS_EXTRACTION_PROMPT = f.read()
 
+with open("prompts/labels_sorting_prompt.txt", "r") as f:
+    LABELS_SORTING_PROMPT = f.read()
+
 GEMINI_PRICING_INFO = {
     "gemini-2.5-pro": {
         "input_token_cost": 1.25 / 1000000,    # $ per input token
@@ -182,6 +185,35 @@ def labels_extraction(image_bytes: bytes, model='gemini-2.5-flash') -> np.ndarra
         print("Error in labels extraction:", e)
         print("Response text:", response.text)
         return {}
+
+def labels_sorting(labels: list, image_bytes: bytes, model='gemini-2.5-flash') -> list:
+    client = genai.Client(api_key=GEMINI_API_KEY)
+    response = client.models.generate_content(
+            model=model,
+            contents=[
+                types.Part.from_bytes(
+                data=image_bytes,
+                mime_type='image/jpeg',
+                ),
+                LABELS_SORTING_PROMPT.format(extracted_labels=", ".join(labels))
+            ]
+    )
+    try:
+        sorted_labels = response.text.split(", ")
+        input_tokens = response.usage_metadata.prompt_token_count
+        output_tokens = response.usage_metadata.candidates_token_count
+        thinking_tokens = response.usage_metadata.thoughts_token_count
+        model_version = response.model_version
+        ### logging
+        print(f"{model_version} Usage - Input tokens: {input_tokens}, Output tokens: {output_tokens}, Thinking tokens: {thinking_tokens}")
+        total_cost = GEMINI_PRICING_INFO[model_version]["input_token_cost"] * input_tokens + \
+                     GEMINI_PRICING_INFO[model_version]["output_token_cost"] * (output_tokens + thinking_tokens)
+
+        return {'labels': sorted_labels, 'cost': total_cost}
+    except Exception as e:
+        print("Error in labels sorting:", e)
+        print("Response text:", response.text)
+        return {'labels': labels, 'cost': 0}
 
 def save_mask_as_svg(mask: np.ndarray, svg_path: str):
     """Convert a binary mask to a simple SVG by contour tracing.
@@ -316,6 +348,7 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
     color_map = np.zeros_like(image_arr)
     num_masks = []
     all_layers = []
+    extracted_labels = []
     for label in labels:
         # Segment using text prompt
         inputs = processor(images=image, text=label, return_tensors="pt").to(device)
@@ -351,9 +384,31 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
 
         ### Append into the list
         all_layers.append((line_layers, label))
+        extracted_labels.append(label)
+    
+    ### Color remaining lines
+    if np.sum(remaining_masks > 0) > 10:
+        color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
+        color_map[remaining_masks[:, :, 0] > 0] = color
+    colored_img = Image.fromarray(color_map)
+    colored_img.save(f"{save_dir}/images/colored_lines.png")
+    print("Number of masks per label:", num_masks)
 
     ### sort all_layers by the np.sum(element > 0)
-    all_layers = sorted(all_layers, key=lambda x: np.sum(x[0] > 0), reverse=True)
+    # all_layers = sorted(all_layers, key=lambda x: np.sum(x[0] > 0), reverse=True)
+    ### Sort by LLM
+    color_image_bytes = BytesIO()
+    image.save(color_image_bytes, format='JPEG')
+    sorting_results = labels_sorting(extracted_labels, color_image_bytes.getvalue(), model=mllm_model)
+    sorted_labels = sorting_results.get('labels')
+    cost += sorting_results.get('cost', 0.0)
+    print("Extracted labels:", extracted_labels)
+    print("Sorted labels:", sorted_labels)
+     ### Reorder all_layers according to sorted_labels
+    
+    all_layers_dict = {label: layer for layer, label in all_layers}
+    all_layers = [(all_layers_dict[label], label) for label in sorted_labels if label in all_layers_dict]
+
     for idx, (line_layers, label) in enumerate(all_layers):
         # Save as PNG with black lines on transparent background
         line_mask = line_layers[:, :, 0] if line_layers.ndim == 3 else line_layers
@@ -363,7 +418,6 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
         # Also save as SVG
         save_mask_as_svg(line_layers, f"{save_dir}/svgs/{idx}_{label}_lines.svg")
 
-    print("Number of masks per label:", num_masks)
     # Save remaining lines
     if np.sum(remaining_masks > 0) > 10:
         # Save as PNG with black lines on transparent background
@@ -373,10 +427,5 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
         Image.fromarray(rem_rgba, 'RGBA').save(f"{save_dir}/images/{idx + 1}_remaining_lines.png")
         # Also save remaining lines as SVG
         save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/{idx + 1}_remaining_lines.svg")
-        color = np.random.randint(0, 255, size=(3,), dtype=np.uint8)
-        color_map[remaining_masks[:, :, 0] > 0] = color
-        
-    colored_img = Image.fromarray(color_map)
-    colored_img.save(f"{save_dir}/images/colored_lines.png")
     
     return {"colored_img": colored_img, 'cost': cost}

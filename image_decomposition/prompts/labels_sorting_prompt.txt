@@ -1,0 +1,18 @@
+Given a single line-art image and a list of labels extracted from the image.
+Imagine that you are drawing this line-art image, sort the labels following the natural order that is suitable for drawing activity.
+
+Input Labels: {extracted_labels}
+
+**General Rules**
+1. Do not change or add any element in the list, just change the order of the list
+2. Sort the labels following the natural drawing order as artists often follow
+3. Focus on the main labels first
+4. Each drawing stage should contain labels of one large part, then transit to another part after completing
+5. The drawing transition should prioritize the closest part
+
+
+**Output Format**
+1. Comma-separated list only
+2. No explanations
+3. No numbering
+4. No extra text
