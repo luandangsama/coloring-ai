@@ -409,11 +409,13 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
     all_layers_dict = {label: layer for layer, label in all_layers}
     all_layers = [(all_layers_dict[label], label) for label in sorted_labels if label in all_layers_dict]
 
+    accumulated_masks = np.zeros((image.size[1], image.size[0]), dtype=np.uint8)
     for idx, (line_layers, label) in enumerate(all_layers):
         # Save as PNG with black lines on transparent background
         line_mask = line_layers[:, :, 0] if line_layers.ndim == 3 else line_layers
+        accumulated_masks += line_mask
         rgba = np.zeros((line_mask.shape[0], line_mask.shape[1], 4), dtype=np.uint8)
-        rgba[line_mask > 0] = [0, 0, 0, 255]  # Black lines with full opacity
+        rgba[accumulated_masks > 0] = [0, 0, 0, 255]  # Black lines with full opacity
         Image.fromarray(rgba, 'RGBA').save(f"{save_dir}/images/{idx}_{label}_lines.png")
         # Also save as SVG
         save_mask_as_svg(line_layers, f"{save_dir}/svgs/{idx}_{label}_lines.svg")
@@ -422,8 +424,9 @@ def extract_line_layers(image_path: str, save_dir: str, model=None, processor=No
     if np.sum(remaining_masks > 0) > 10:
         # Save as PNG with black lines on transparent background
         rem_mask = remaining_masks[:, :, 0] if remaining_masks.ndim == 3 else remaining_masks
+        accumulated_masks += rem_mask
         rem_rgba = np.zeros((rem_mask.shape[0], rem_mask.shape[1], 4), dtype=np.uint8)
-        rem_rgba[rem_mask > 0] = [0, 0, 0, 255]  # Black lines with full opacity
+        rem_rgba[accumulated_masks > 0] = [0, 0, 0, 255]  # Black lines with full opacity
         Image.fromarray(rem_rgba, 'RGBA').save(f"{save_dir}/images/{idx + 1}_remaining_lines.png")
         # Also save remaining lines as SVG
         save_mask_as_svg(remaining_masks, f"{save_dir}/svgs/{idx + 1}_remaining_lines.svg")
