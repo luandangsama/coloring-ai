@@ -354,6 +354,7 @@ def process():
         - Method: POST
         - Content-Type: multipart/form-data
         - Body: 'image' field with file upload
+        - Optional Body: 'reference_image' field with aligned colored image upload
     
     Response (Success):
         - Content-Type: image/png
@@ -382,6 +383,19 @@ def process():
             return jsonify({"error": result}), 400
         
         img = result
+        reference_file = request.files.get("reference_image")
+        reference_img = None
+        if reference_file and reference_file.filename:
+            is_valid_reference, reference_result = validate_image(reference_file)
+            if not is_valid_reference:
+                return jsonify({"error": f"Invalid reference image: {reference_result}"}), 400
+
+            reference_img = reference_result
+            if reference_img.size != img.size:
+                return jsonify({
+                    "error": "Reference image must have the same dimensions as the uploaded image."
+                }), 400
+
         td = datetime.now()
         save_dir = f"data/coloring_decompose/{td.strftime('%Y%m%d%H%M%S')}"
         
@@ -392,9 +406,18 @@ def process():
             # Save original image
             temp_path = f"{save_dir}/original.png"
             img.save(temp_path)
+
+            reference_path = None
+            if reference_img is not None:
+                reference_path = f"{save_dir}/reference_colored.png"
+                reference_img.save(reference_path)
             
             # Process and Generate SVGs in background
-            out_img = image_to_svgs(temp_path, f"{save_dir}/svgs")
+            out_img = image_to_svgs(
+                temp_path,
+                f"{save_dir}/svgs",
+                reference_colored_path=reference_path,
+            )
             out_img.save(f"{save_dir}/decomposed.png")
             
             # Collect SVG files
@@ -414,6 +437,9 @@ def process():
                     
                     # Add original image
                     zf.write(temp_path, arcname="original.png")
+
+                    if reference_path is not None:
+                        zf.write(reference_path, arcname="reference_colored.png")
                 
                 # Store ZIP path in session for later download
                 session['zip_path'] = zip_path
@@ -1250,4 +1276,3 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=5002, help="Port to run the Flask app on")
     args = parser.parse_args()
     app.run(debug=False, port=args.port)
-

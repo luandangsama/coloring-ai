@@ -36,6 +36,11 @@
           <input id="fileInputColoring" type="file" accept="image/*" hidden />
         </div>
 
+        <div id="dropZoneReferenceColoring" class="drop-zone" style="margin-top: 16px;">
+          <p><strong>Optional Reference</strong> colored image<br>or <u>click to choose</u></p>
+          <input id="referenceInputColoring" type="file" accept="image/*" hidden />
+        </div>
+
         <div class="controls">
           <button id="processBtnColoring" disabled>Click to Process</button>
           <button id="downloadZipBtnColoring" class="secondary" disabled>Download Result</button>
@@ -47,6 +52,11 @@
         <div class="panel">
           <div class="panel-title">Original</div>
           <img id="originalImageColoring" alt="Original image" class="hidden" />
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">Reference Colored Image (Optional)</div>
+          <img id="referenceImageColoring" alt="Reference colored image" class="hidden" />
         </div>
 
         <div class="panel">

@@ -5,9 +5,12 @@ const tabContents = document.querySelectorAll(".tab-content");
 // Coloring Tab Elements
 const dropZoneColoring = document.getElementById("dropZoneColoring");
 const fileInputColoring = document.getElementById("fileInputColoring");
+const dropZoneReferenceColoring = document.getElementById("dropZoneReferenceColoring");
+const referenceInputColoring = document.getElementById("referenceInputColoring");
 const processBtnColoring = document.getElementById("processBtnColoring");
 const downloadZipBtnColoring = document.getElementById("downloadZipBtnColoring");
 const originalImageColoring = document.getElementById("originalImageColoring");
+const referenceImageColoring = document.getElementById("referenceImageColoring");
 const processedImageColoring = document.getElementById("processedImageColoring");
 const statusTextColoring = document.getElementById("statusTextColoring");
 
@@ -56,6 +59,7 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'ima
 
 // State
 let currentFileColoring = null;
+let currentReferenceFileColoring = null;
 let currentFileLine = null;
 let currentFileIterative = null;
 let activeTab = 'coloring';
@@ -226,6 +230,38 @@ function handleFile(file, tab = 'coloring') {
 }
 
 /**
+ * Validates and handles the optional reference image for coloring decomposition
+ * @param {File} file - The reference file to handle
+ */
+function handleReferenceFile(file) {
+  if (!ALLOWED_TYPES.includes(file.type)) {
+    setStatus(`❌ Invalid reference file type. Allowed: ${ALLOWED_TYPES.map(t => t.split('/')[1]).join(', ')}`, true, false, 'coloring');
+    referenceImageColoring.classList.add("hidden");
+    currentReferenceFileColoring = null;
+    return;
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    setStatus(`❌ Reference file too large (${formatFileSize(file.size)}). Max: ${formatFileSize(MAX_FILE_SIZE)}`, true, false, 'coloring');
+    referenceImageColoring.classList.add("hidden");
+    currentReferenceFileColoring = null;
+    return;
+  }
+
+  currentReferenceFileColoring = file;
+
+  const url = URL.createObjectURL(file);
+  referenceImageColoring.src = url;
+  referenceImageColoring.classList.remove("hidden");
+
+  if (currentFileColoring) {
+    setStatus(`✓ Base image and reference image ready. Click a button to process.`, false, true, 'coloring');
+  } else {
+    setStatus(`✓ Reference image ready. Choose the base image to continue.`, false, true, 'coloring');
+  }
+}
+
+/**
  * Processes the image and shows preview
  * @param {string} tab - Which tab to process ('coloring' or 'line')
  */
@@ -253,6 +289,10 @@ async function processImage(tab = 'coloring') {
 
   const formData = new FormData();
   formData.append("image", currentFile);
+
+  if (tab === 'coloring' && currentReferenceFileColoring) {
+    formData.append("reference_image", currentReferenceFileColoring);
+  }
   
   // Add MLLM model selection for line decomposition
   if (tab === 'line') {
@@ -411,6 +451,38 @@ function initializeEventListeners() {
   fileInputColoring.addEventListener("change", (e) => {
     if (e.target.files.length > 0) {
       handleFile(e.target.files[0], 'coloring');
+    }
+  });
+
+  dropZoneReferenceColoring.addEventListener("click", () => {
+    referenceInputColoring.click();
+  });
+
+  dropZoneReferenceColoring.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneReferenceColoring.classList.add("dragover");
+  });
+
+  dropZoneReferenceColoring.addEventListener("dragleave", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneReferenceColoring.classList.remove("dragover");
+  });
+
+  dropZoneReferenceColoring.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropZoneReferenceColoring.classList.remove("dragover");
+
+    if (e.dataTransfer.files.length > 0) {
+      handleReferenceFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  referenceInputColoring.addEventListener("change", (e) => {
+    if (e.target.files.length > 0) {
+      handleReferenceFile(e.target.files[0]);
     }
   });
 

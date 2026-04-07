@@ -185,19 +185,24 @@ def image_decomposition(img) -> Image.Image:
         raise
 
 
-def image_to_svgs(img_path, output_dir):
+def image_to_svgs(img_path, output_dir, reference_colored_path=None) -> Image.Image:
     """
     Convert image to SVG files for each closed region and return colored image.
     
     Args:
         img_path: Path to input image
         output_dir: Directory to save SVG files
+        reference_colored_path: Optional path to aligned colored reference image
     
     Returns:
         PIL Image with colored connected components
     """
     try:
         img = cv2.imread(img_path)
+        if reference_colored_path is not None:
+            original_colored = cv2.imread(reference_colored_path)
+        else:
+            original_colored = None
         if img is None:
             raise ValueError(f"Could not read image: {img_path}")
         
@@ -226,7 +231,7 @@ def image_to_svgs(img_path, output_dir):
 
             # Color this region in the image
             color = np.random.randint(0, 255, size=3, dtype=np.uint8)
-            color_img[labels == label] = color
+            color_img[labels == label] = original_colored[labels == label] if original_colored is not None else color
 
             # Create mask for this label
             mask = np.zeros_like(binary, dtype=np.uint8)
