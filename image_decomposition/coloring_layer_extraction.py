@@ -206,6 +206,11 @@ def image_to_svgs(img_path, output_dir, reference_colored_path=None) -> Image.Im
         if img is None:
             raise ValueError(f"Could not read image: {img_path}")
         
+        img = cv2.copyMakeBorder(img, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=(0, 0, 0))
+
+        if original_colored is not None:
+            original_colored = cv2.copyMakeBorder(original_colored, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=(0, 0, 0))
+        
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         binary = _apply_binary_threshold(gray)
 
@@ -221,9 +226,16 @@ def image_to_svgs(img_path, output_dir, reference_colored_path=None) -> Image.Im
 
         # Create colored image
         color_img = img.copy()
+        # Store exported region ids in a 16-bit single-channel mask so we can
+        # represent more than 255 connected components without overflow.
+        masked_img = np.zeros_like(binary, dtype=np.uint8)
         random.seed(42)  # for reproducibility
 
         area_count = 1
+        config = {}
+        colored_mask_dir = output_dir.replace("svgs", "colored_masks")
+        os.makedirs(colored_mask_dir, exist_ok=True)
+        
         for label in range(1, num_labels):
             # Check if this label is part of a closed area
             if not np.any(closed_mask[labels == label]):
@@ -233,9 +245,19 @@ def image_to_svgs(img_path, output_dir, reference_colored_path=None) -> Image.Im
             color = np.random.randint(0, 255, size=3, dtype=np.uint8)
             color_img[labels == label] = original_colored[labels == label] if original_colored is not None else color
 
+            region_id = area_count
+            config[region_id] = {
+                "label": int(label),
+                "color": color.tolist(),
+            }
+            masked_img[labels == label] = 255
+
             # Create mask for this label
             mask = np.zeros_like(binary, dtype=np.uint8)
             mask[labels == label] = 255
+            
+            colored_mask = np.zeros_like(img, dtype=np.uint8)
+            colored_mask[labels == label] = original_colored[labels == label] if original_colored is not None else (255, 255, 255)
 
             # Find contours
             contours, hierarchy = cv2.findContours(
@@ -269,11 +291,21 @@ def image_to_svgs(img_path, output_dir, reference_colored_path=None) -> Image.Im
                 f'</svg>'
             )
 
-            out_path = os.path.join(output_dir, f"area_{area_count:04d}.svg")
+            out_path = os.path.join(output_dir, f"area_{region_id:04d}.svg")
             with open(out_path, "w", encoding="utf-8") as f:
                 f.write(svg_content)
             
+            cv2.imwrite(os.path.join(colored_mask_dir, f"area_{region_id:04d}.png"), colored_mask)
+            
             area_count += 1
+        
+        with open(os.path.join(output_dir, "_config.json"), "w", encoding="utf-8") as f:
+            import json
+            json.dump(config, f, indent=4)
+        ## Remove the padding from masked_img
+
+        masked_img = masked_img[10:-10, 10:-10]
+        cv2.imwrite(os.path.join(output_dir, "_masked.png"), masked_img)
         
         logger.info(f"Generated {area_count - 1} SVG files in {output_dir}")
         

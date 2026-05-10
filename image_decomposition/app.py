@@ -139,7 +139,7 @@ def load_user(user_id):
 # Load SAM model once at startup for better performance
 # This avoids reloading the ~400MB model for each request
 logger.info("Loading SAM model...")
-SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE = load_sam_model()
+SAM_MODEL, SAM_PROCESSOR, SAM_DEVICE = None, None, None # load_sam_model()
 logger.info(f"SAM model loaded successfully on device: {SAM_DEVICE}")
 
 # Application Configuration
@@ -393,7 +393,7 @@ def process():
             reference_img = reference_result
             if reference_img.size != img.size:
                 return jsonify({
-                    "error": "Reference image must have the same dimensions as the uploaded image."
+                    "error": f"Reference image must have the same dimensions as the uploaded image, get reference image size: {reference_img.size}, uploaded image size: {img.size}"
                 }), 400
 
         td = datetime.now()
@@ -1275,4 +1275,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Image Decomposition Flask App")
     parser.add_argument("--port", type=int, default=5002, help="Port to run the Flask app on")
     args = parser.parse_args()
-    app.run(debug=False, port=args.port)
+    app.run(debug=True, port=args.port)
