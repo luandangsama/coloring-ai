@@ -22,6 +22,16 @@ from flask_login import LoginManager, UserMixin, login_user, logout_user, login_
 from io import BytesIO
 from PIL import Image
 from coloring_layer_extraction import process_image, image_decomposition, image_to_svgs
+from color_extraction import (
+    DEFAULT_LOCAL_COLORS,
+    DEFAULT_MERGE_THRESHOLD,
+    DEFAULT_MIN_CLUSTER_FRACTION,
+    DEFAULT_MIN_KMEANS_AREA,
+    DEFAULT_MIN_SUBFACET_AREA,
+    DEFAULT_RANDOM_SEED,
+    DEFAULT_SAMPLE_SIZE,
+    extract_palette_from_masks,
+)
 from line_layer_extraction import extract_line_layers, load_sam_model, extract_line_layer, save_mask_as_svg
 from datetime import datetime
 import os
@@ -213,6 +223,36 @@ def validate_image(file):
         return False, f"Invalid image file: {str(e)}"
 
 
+def get_form_int(name, default, min_value=None, max_value=None):
+    """Parse and validate an integer form field."""
+    raw_value = request.form.get(name, str(default)).strip()
+    try:
+        value = int(raw_value)
+    except ValueError:
+        raise ValueError(f"{name} must be an integer")
+
+    if min_value is not None and value < min_value:
+        raise ValueError(f"{name} must be at least {min_value}")
+    if max_value is not None and value > max_value:
+        raise ValueError(f"{name} must be at most {max_value}")
+    return value
+
+
+def get_form_float(name, default, min_value=None, max_value=None):
+    """Parse and validate a float form field."""
+    raw_value = request.form.get(name, str(default)).strip()
+    try:
+        value = float(raw_value)
+    except ValueError:
+        raise ValueError(f"{name} must be a number")
+
+    if min_value is not None and value < min_value:
+        raise ValueError(f"{name} must be at least {min_value}")
+    if max_value is not None and value > max_value:
+        raise ValueError(f"{name} must be at most {max_value}")
+    return value
+
+
 @app.route("/")
 @login_required
 def index():
@@ -396,6 +436,54 @@ def process():
                     "error": f"Reference image must have the same dimensions as the uploaded image, get reference image size: {reference_img.size}, uploaded image size: {img.size}"
                 }), 400
 
+        try:
+            palette_params = {
+                "min_kmeans_area": get_form_int(
+                    "min_kmeans_area",
+                    DEFAULT_MIN_KMEANS_AREA,
+                    min_value=1,
+                    max_value=1000000,
+                ),
+                "local_colors": get_form_int(
+                    "local_colors",
+                    DEFAULT_LOCAL_COLORS,
+                    min_value=1,
+                    max_value=12,
+                ),
+                "merge_threshold": get_form_float(
+                    "merge_threshold",
+                    DEFAULT_MERGE_THRESHOLD,
+                    min_value=0.0,
+                    max_value=100.0,
+                ),
+                "min_cluster_fraction": get_form_float(
+                    "min_cluster_fraction",
+                    DEFAULT_MIN_CLUSTER_FRACTION,
+                    min_value=0.0,
+                    max_value=1.0,
+                ),
+                "sample_size": get_form_int(
+                    "sample_size",
+                    DEFAULT_SAMPLE_SIZE,
+                    min_value=100,
+                    max_value=200000,
+                ),
+                "min_subfacet_area": get_form_int(
+                    "min_subfacet_area",
+                    DEFAULT_MIN_SUBFACET_AREA,
+                    min_value=1,
+                    max_value=1000000,
+                ),
+                "random_seed": get_form_int(
+                    "random_seed",
+                    DEFAULT_RANDOM_SEED,
+                    min_value=0,
+                    max_value=2147483647,
+                ),
+            }
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+
         td = datetime.now()
         save_dir = f"data/coloring_decompose/{td.strftime('%Y%m%d%H%M%S')}"
         
@@ -415,14 +503,22 @@ def process():
             # Process and Generate SVGs in background
             out_img = image_to_svgs(
                 temp_path,
-                f"{save_dir}/svgs",
+                f"{save_dir}",
                 reference_colored_path=reference_path,
             )
             out_img.save(f"{save_dir}/decomposed.png")
+
+            palette_result = extract_palette_from_masks(
+                f"{save_dir}/colored_masks",
+                output_dir=f"{save_dir}/color_palette",
+                **palette_params,
+            )
+            palette_dir = Path(save_dir) / "color_palette"
             
             # Collect SVG files
             SVG_DIR = BASE_DIR / save_dir / "svgs"
             svg_files = list(SVG_DIR.glob("*.svg"))
+            palette_files = list((BASE_DIR / palette_dir).glob("*"))
             
             if svg_files:
                 # Create ZIP file and save to disk
@@ -440,11 +536,24 @@ def process():
 
                     if reference_path is not None:
                         zf.write(reference_path, arcname="reference_colored.png")
+
+                    for palette_path in palette_files:
+                        if palette_path.is_file():
+                            zf.write(
+                                palette_path,
+                                arcname=f"color_palette/{palette_path.name}",
+                            )
                 
                 # Store ZIP path in session for later download
                 session['zip_path'] = zip_path
                 session['zip_filename'] = f"coloring_result_{save_dir}.zip"
-                logger.info(f"ZIP created successfully with {len(svg_files)} SVG files at {zip_path}")
+                session['color_palette_dir'] = str(palette_dir)
+                logger.info(
+                    "ZIP created successfully with %s SVG files and %s palette colors at %s",
+                    len(svg_files),
+                    palette_result.get("palette_size"),
+                    zip_path,
+                )
             
             # Return preview image
             buf = BytesIO()
@@ -461,6 +570,71 @@ def process():
     except Exception as e:
         logger.error(f"Error processing image: {str(e)}")
         return jsonify({"error": f"Processing error: {str(e)}"}), 500
+
+
+@app.route("/get-color-palette", methods=["GET"])
+@require_api_token
+def get_color_palette():
+    """Return palette metadata for the most recent coloring decomposition."""
+    try:
+        palette_dir = session.get('color_palette_dir')
+        if not palette_dir:
+            return jsonify({"error": "No palette available. Please process an image first."}), 404
+
+        palette_path = BASE_DIR / palette_dir / "palette.json"
+        facets_path = BASE_DIR / palette_dir / "facets.json"
+        if not palette_path.exists() or not facets_path.exists():
+            return jsonify({"error": "Palette files are missing. Please process an image again."}), 404
+
+        with open(palette_path, "r", encoding="utf-8") as f:
+            palette_data = json.load(f)
+        with open(facets_path, "r", encoding="utf-8") as f:
+            facets_data = json.load(f)
+
+        return jsonify({
+            "summary": palette_data.get("summary", {}),
+            "settings": palette_data.get("settings", {}),
+            "palette": palette_data.get("palette", []),
+            "facets": facets_data.get("facets", []),
+            "images": {
+                "indexed_preview": "/get-color-palette-image/indexed_preview",
+                "indexed_labels_preview": "/get-color-palette-image/indexed_labels_preview",
+                "palette_swatch": "/get-color-palette-image/palette_swatch",
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"Error getting color palette: {str(e)}")
+        return jsonify({"error": f"Palette error: {str(e)}"}), 500
+
+
+@app.route("/get-color-palette-image/<image_name>", methods=["GET"])
+@require_api_token
+def get_color_palette_image(image_name):
+    """Serve generated palette preview images for the most recent run."""
+    allowed_images = {
+        "indexed_preview": "indexed_preview.png",
+        "indexed_labels_preview": "indexed_labels_preview.png",
+        "palette_swatch": "palette_swatch.png",
+    }
+    try:
+        file_name = allowed_images.get(image_name)
+        if file_name is None:
+            return jsonify({"error": "Unknown palette image."}), 404
+
+        palette_dir = session.get('color_palette_dir')
+        if not palette_dir:
+            return jsonify({"error": "No palette available. Please process an image first."}), 404
+
+        image_path = BASE_DIR / palette_dir / file_name
+        if not image_path.exists():
+            return jsonify({"error": "Palette image is missing. Please process an image again."}), 404
+
+        return send_file(image_path, mimetype="image/png")
+
+    except Exception as e:
+        logger.error(f"Error serving palette image: {str(e)}")
+        return jsonify({"error": f"Palette image error: {str(e)}"}), 500
 
 
 @app.route("/download-zip", methods=["GET"])

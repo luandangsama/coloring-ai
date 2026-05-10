@@ -41,6 +41,69 @@
           <input id="referenceInputColoring" type="file" accept="image/*" hidden />
         </div>
 
+        <div class="parameter-panel">
+          <div class="parameter-header">
+            <div class="panel-title">Palette Parameters</div>
+          </div>
+          <div class="parameter-grid">
+            <label class="parameter-field" for="localColorsInput">
+              <span class="parameter-label">
+                Local colors per segment
+                <span class="parameter-help" tabindex="0" aria-label="Number of dominant colors extracted from each sufficiently large segment." data-tooltip="Number of dominant colors extracted from each sufficiently large segment.">?</span>
+              </span>
+              <input id="localColorsInput" type="number" min="1" max="12" step="1" value="4" />
+            </label>
+
+            <label class="parameter-field" for="minKmeansAreaInput">
+              <span class="parameter-label">
+                Min KMeans area
+                <span class="parameter-help" tabindex="0" aria-label="Segments below this pixel area skip KMeans and use one representative color." data-tooltip="Segments below this pixel area skip KMeans and use one representative color.">?</span>
+              </span>
+              <input id="minKmeansAreaInput" type="number" min="1" max="1000000" step="1" value="500" />
+            </label>
+
+            <label class="parameter-field" for="mergeThresholdInput">
+              <span class="parameter-label">
+                Merge threshold
+                <span class="parameter-help" tabindex="0" aria-label="Maximum Lab color distance for merging local colors into one palette color; higher means fewer final colors." data-tooltip="Maximum Lab color distance for merging local colors into one palette color; higher means fewer final colors.">?</span>
+              </span>
+              <input id="mergeThresholdInput" type="number" min="0" max="100" step="0.5" value="18" />
+            </label>
+
+            <label class="parameter-field" for="minClusterFractionInput">
+              <span class="parameter-label">
+                Min cluster fraction
+                <span class="parameter-help" tabindex="0" aria-label="Small local color clusters below this segment fraction are ignored as noise." data-tooltip="Small local color clusters below this segment fraction are ignored as noise.">?</span>
+              </span>
+              <input id="minClusterFractionInput" type="number" min="0" max="1" step="0.01" value="0.03" />
+            </label>
+
+            <label class="parameter-field" for="sampleSizeInput">
+              <span class="parameter-label">
+                Sample size
+                <span class="parameter-help" tabindex="0" aria-label="Maximum pixels sampled per segment before KMeans; larger is steadier but slower." data-tooltip="Maximum pixels sampled per segment before KMeans; larger is steadier but slower.">?</span>
+              </span>
+              <input id="sampleSizeInput" type="number" min="100" max="200000" step="100" value="6000" />
+            </label>
+
+            <label class="parameter-field" for="minSubfacetAreaInput">
+              <span class="parameter-label">
+                Min sub-facet area
+                <span class="parameter-help" tabindex="0" aria-label="Connected color components below this pixel area are merged into a neighboring numbered region." data-tooltip="Connected color components below this pixel area are merged into a neighboring numbered region.">?</span>
+              </span>
+              <input id="minSubfacetAreaInput" type="number" min="1" max="1000000" step="1" value="80" />
+            </label>
+
+            <label class="parameter-field" for="randomSeedInput">
+              <span class="parameter-label">
+                Random seed
+                <span class="parameter-help" tabindex="0" aria-label="Controls random pixel sampling so repeated runs can be reproduced." data-tooltip="Controls random pixel sampling so repeated runs can be reproduced.">?</span>
+              </span>
+              <input id="randomSeedInput" type="number" min="0" max="2147483647" step="1" value="42" />
+            </label>
+          </div>
+        </div>
+
         <div class="controls">
           <button id="processBtnColoring" disabled>Click to Process</button>
           <button id="downloadZipBtnColoring" class="secondary" disabled>Download Result</button>
@@ -62,6 +125,32 @@
         <div class="panel">
           <div class="panel-title">Processed Image (Preview)</div>
           <img id="processedImageColoring" alt="Processed image" class="hidden" />
+        </div>
+      </div>
+
+      <div id="paletteSectionColoring" class="palette-section hidden">
+        <div class="palette-header">
+          <div>
+            <h3>Color Palette</h3>
+            <p id="paletteSummaryColoring" class="palette-summary"></p>
+          </div>
+        </div>
+
+        <div class="previews palette-preview-grid">
+          <div class="panel">
+            <div class="panel-title">Numbered Preview</div>
+            <img id="indexedLabelsImageColoring" alt="Numbered palette preview" class="hidden" />
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">Palette Swatches</div>
+            <img id="paletteSwatchImageColoring" alt="Palette swatches" class="hidden" />
+          </div>
+        </div>
+
+        <div class="palette-list-panel">
+          <div class="panel-title">Final Palette</div>
+          <div id="paletteGridColoring" class="palette-grid"></div>
         </div>
       </div>
     </div>

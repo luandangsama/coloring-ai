@@ -13,6 +13,18 @@ const originalImageColoring = document.getElementById("originalImageColoring");
 const referenceImageColoring = document.getElementById("referenceImageColoring");
 const processedImageColoring = document.getElementById("processedImageColoring");
 const statusTextColoring = document.getElementById("statusTextColoring");
+const paletteSectionColoring = document.getElementById("paletteSectionColoring");
+const paletteSummaryColoring = document.getElementById("paletteSummaryColoring");
+const indexedLabelsImageColoring = document.getElementById("indexedLabelsImageColoring");
+const paletteSwatchImageColoring = document.getElementById("paletteSwatchImageColoring");
+const paletteGridColoring = document.getElementById("paletteGridColoring");
+const localColorsInput = document.getElementById("localColorsInput");
+const minKmeansAreaInput = document.getElementById("minKmeansAreaInput");
+const mergeThresholdInput = document.getElementById("mergeThresholdInput");
+const minClusterFractionInput = document.getElementById("minClusterFractionInput");
+const sampleSizeInput = document.getElementById("sampleSizeInput");
+const minSubfacetAreaInput = document.getElementById("minSubfacetAreaInput");
+const randomSeedInput = document.getElementById("randomSeedInput");
 
 // Line Tab Elements
 const dropZoneLine = document.getElementById("dropZoneLine");
@@ -64,6 +76,7 @@ let currentFileLine = null;
 let currentFileIterative = null;
 let activeTab = 'coloring';
 let iterativeAcceptedLayers = [];
+let colorPaletteResultReady = false;
 
 /**
  * Switch between tabs
@@ -175,6 +188,45 @@ function hideSpinner(btn) {
 }
 
 /**
+ * Reads palette extraction parameters from the coloring tab controls.
+ * @returns {Object} Palette parameter values as strings for FormData
+ */
+function getColoringPaletteParams() {
+  return {
+    local_colors: localColorsInput.value,
+    min_kmeans_area: minKmeansAreaInput.value,
+    merge_threshold: mergeThresholdInput.value,
+    min_cluster_fraction: minClusterFractionInput.value,
+    sample_size: sampleSizeInput.value,
+    min_subfacet_area: minSubfacetAreaInput.value,
+    random_seed: randomSeedInput.value,
+  };
+}
+
+/**
+ * Appends palette extraction parameters to the process request.
+ * @param {FormData} formData - Request form data
+ */
+function appendColoringPaletteParams(formData) {
+  const params = getColoringPaletteParams();
+  Object.entries(params).forEach(([key, value]) => {
+    formData.append(key, value);
+  });
+}
+
+/**
+ * Handles palette parameter edits by clearing stale generated output.
+ */
+function handlePaletteParameterChange() {
+  resetColorPaletteUI();
+  colorPaletteResultReady = false;
+  downloadZipBtnColoring.disabled = true;
+  if (currentFileColoring) {
+    setStatus("Palette parameters changed. Process again to update results.", false, false, 'coloring');
+  }
+}
+
+/**
  * Validates and handles the selected file
  * @param {File} file - The file to handle
  * @param {string} tab - Which tab this is for ('coloring' or 'line')
@@ -215,10 +267,13 @@ function handleFile(file, tab = 'coloring') {
   originalImage.src = url;
   originalImage.classList.remove("hidden");
   processedImage.classList.add("hidden");
+  if (tab === 'coloring') {
+    resetColorPaletteUI();
+  }
 
   setStatus(`✓ Image ready (${formatFileSize(file.size)}). Click a button to process.`, false, true, tab);
   processBtn.disabled = false;
-  downloadZipBtn.disabled = false;
+  downloadZipBtn.disabled = true;
   
   // Hide cost text when new image is selected for line tab
   if (tab === 'line') {
@@ -253,12 +308,110 @@ function handleReferenceFile(file) {
   const url = URL.createObjectURL(file);
   referenceImageColoring.src = url;
   referenceImageColoring.classList.remove("hidden");
+  resetColorPaletteUI();
 
   if (currentFileColoring) {
     setStatus(`✓ Base image and reference image ready. Click a button to process.`, false, true, 'coloring');
   } else {
     setStatus(`✓ Reference image ready. Choose the base image to continue.`, false, true, 'coloring');
   }
+}
+
+/**
+ * Clears palette results from the coloring tab.
+ */
+function resetColorPaletteUI() {
+  if (!paletteSectionColoring) return;
+
+  colorPaletteResultReady = false;
+  paletteSectionColoring.classList.add("hidden");
+  paletteSummaryColoring.textContent = "";
+  paletteGridColoring.innerHTML = "";
+  indexedLabelsImageColoring.removeAttribute("src");
+  paletteSwatchImageColoring.removeAttribute("src");
+  indexedLabelsImageColoring.classList.add("hidden");
+  paletteSwatchImageColoring.classList.add("hidden");
+}
+
+/**
+ * Fetches and renders palette metadata for the last coloring run.
+ * @returns {Promise<boolean>} Whether palette rendering succeeded
+ */
+async function fetchColorPalette() {
+  try {
+    const res = await fetch("/get-color-palette", {
+      method: "GET",
+      credentials: "same-origin",
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    renderColorPalette(data);
+    return true;
+  } catch (err) {
+    console.error(err);
+    resetColorPaletteUI();
+    setStatus(`Palette unavailable: ${err.message}`, true, false, 'coloring');
+    return false;
+  }
+}
+
+/**
+ * Renders the palette section in the coloring tab.
+ * @param {Object} data - Palette API response
+ */
+function renderColorPalette(data) {
+  if (!paletteSectionColoring) return;
+
+  const summary = data.summary || {};
+  const settings = data.settings || {};
+  const palette = data.palette || [];
+  paletteSummaryColoring.textContent = [
+    `${summary.palette_size || palette.length} colors`,
+    `${summary.facet_count || 0} facets`,
+    `${summary.candidate_count || 0} local candidates`,
+    `merge ${settings.merge_threshold ?? mergeThresholdInput.value}`,
+    `local ${settings.local_colors ?? localColorsInput.value}`,
+  ].join(" · ");
+
+  const cacheSuffix = `?t=${Date.now()}`;
+  if (data.images && data.images.indexed_labels_preview) {
+    indexedLabelsImageColoring.src = `${data.images.indexed_labels_preview}${cacheSuffix}`;
+    indexedLabelsImageColoring.classList.remove("hidden");
+  }
+  if (data.images && data.images.palette_swatch) {
+    paletteSwatchImageColoring.src = `${data.images.palette_swatch}${cacheSuffix}`;
+    paletteSwatchImageColoring.classList.remove("hidden");
+  }
+
+  paletteGridColoring.innerHTML = "";
+  palette.forEach((color) => {
+    const chip = document.createElement("div");
+    chip.className = "palette-chip";
+
+    const swatch = document.createElement("div");
+    swatch.className = "palette-color";
+    swatch.style.backgroundColor = color.hex;
+
+    const text = document.createElement("div");
+    const label = document.createElement("strong");
+    label.textContent = `${color.index}. ${color.hex}`;
+    const detail = document.createElement("span");
+    detail.textContent = `${color.pixel_count || 0} px`;
+
+    text.appendChild(label);
+    text.appendChild(detail);
+    chip.appendChild(swatch);
+    chip.appendChild(text);
+    paletteGridColoring.appendChild(chip);
+  });
+
+  paletteSectionColoring.classList.remove("hidden");
+  colorPaletteResultReady = true;
 }
 
 /**
@@ -278,6 +431,7 @@ async function processImage(tab = 'coloring') {
   downloadZipBtn.disabled = true;
   setStatus("⏳ Processing preview...", false, false, tab);
   showSpinner(processBtn);
+  let processedSuccessfully = false;
   
   // Hide cost text for line decomposition when starting new request
   if (tab === 'line') {
@@ -292,6 +446,10 @@ async function processImage(tab = 'coloring') {
 
   if (tab === 'coloring' && currentReferenceFileColoring) {
     formData.append("reference_image", currentReferenceFileColoring);
+  }
+
+  if (tab === 'coloring') {
+    appendColoringPaletteParams(formData);
   }
   
   // Add MLLM model selection for line decomposition
@@ -317,7 +475,15 @@ async function processImage(tab = 'coloring') {
     const url = URL.createObjectURL(blob);
     processedImage.src = url;
     processedImage.classList.remove("hidden");
-    setStatus("✓ Preview ready!", false, true, tab);
+    processedSuccessfully = true;
+    if (tab === 'coloring') {
+      const paletteReady = await fetchColorPalette();
+      if (paletteReady) {
+        setStatus("Preview and palette ready.", false, true, tab);
+      }
+    } else {
+      setStatus("✓ Preview ready!", false, true, tab);
+    }
     
     // Fetch and display cost for line decomposition
     if (tab === 'line') {
@@ -345,7 +511,7 @@ async function processImage(tab = 'coloring') {
   } finally {
     hideSpinner(processBtn);
     processBtn.disabled = false;
-    downloadZipBtn.disabled = false;
+    downloadZipBtn.disabled = !processedSuccessfully || (tab === 'coloring' && !colorPaletteResultReady);
   }
 }
 
@@ -493,6 +659,19 @@ function initializeEventListeners() {
   // Button click handlers
   processBtnColoring.addEventListener("click", () => processImage('coloring'));
   downloadZipBtnColoring.addEventListener("click", () => downloadZip('coloring'));
+
+  [
+    localColorsInput,
+    minKmeansAreaInput,
+    mergeThresholdInput,
+    minClusterFractionInput,
+    sampleSizeInput,
+    minSubfacetAreaInput,
+    randomSeedInput,
+  ].forEach((input) => {
+    input.addEventListener("change", handlePaletteParameterChange);
+    input.addEventListener("input", handlePaletteParameterChange);
+  });
 
   // === Line Tab Event Listeners ===
   
