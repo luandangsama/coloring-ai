@@ -21,12 +21,30 @@ from flask import Flask, request, send_file, render_template, jsonify, session, 
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 from io import BytesIO
 from PIL import Image
-from coloring_layer_extraction import process_image, image_decomposition, image_to_svgs
+from coloring_layer_extraction import (
+    COLOR_COMPONENT_CONNECTIVITY,
+    COLOR_KMEANS_ATTEMPTS,
+    COLOR_KMEANS_EPSILON,
+    COLOR_KMEANS_MAX_ITER,
+    COLOR_KMEANS_RANDOM_SEED,
+    COLOR_KMEANS_SAMPLE_SIZE,
+    COLOR_MEDIAN_BLUR_KERNEL,
+    COLOR_REGION_CLUSTERS,
+    CONTOUR_APPROXIMATION_EPSILON,
+    IMAGE_BORDER_PADDING,
+    KMEANS_ASSIGNMENT_CHUNK_SIZE,
+    MIN_COMPONENT_AREA,
+    MIN_CONTOUR_AREA,
+    image_decomposition,
+    image_to_svgs,
+    process_image,
+)
 from color_extraction import (
     DEFAULT_LOCAL_COLORS,
     DEFAULT_MERGE_THRESHOLD,
     DEFAULT_MIN_CLUSTER_FRACTION,
     DEFAULT_MIN_KMEANS_AREA,
+    DEFAULT_MIN_LABEL_AREA,
     DEFAULT_MIN_SUBFACET_AREA,
     DEFAULT_RANDOM_SEED,
     DEFAULT_SAMPLE_SIZE,
@@ -268,7 +286,26 @@ def index():
     Template: templates/index.html
     Static files: static/css/styles.css, static/js/app.js
     """
-    return render_template("index.html", username=current_user.username)
+    stage_defaults = {
+        "min_component_area": MIN_COMPONENT_AREA,
+        "min_contour_area": MIN_CONTOUR_AREA,
+        "contour_approximation_epsilon": CONTOUR_APPROXIMATION_EPSILON,
+        "color_region_clusters": COLOR_REGION_CLUSTERS,
+        "color_kmeans_sample_size": COLOR_KMEANS_SAMPLE_SIZE,
+        "color_kmeans_random_seed": COLOR_KMEANS_RANDOM_SEED,
+        "assignment_chunk_size": KMEANS_ASSIGNMENT_CHUNK_SIZE,
+        "color_kmeans_max_iter": COLOR_KMEANS_MAX_ITER,
+        "color_kmeans_epsilon": COLOR_KMEANS_EPSILON,
+        "color_kmeans_attempts": COLOR_KMEANS_ATTEMPTS,
+        "color_median_blur_kernel": COLOR_MEDIAN_BLUR_KERNEL,
+        "color_component_connectivity": COLOR_COMPONENT_CONNECTIVITY,
+        "image_border_padding": IMAGE_BORDER_PADDING,
+    }
+    return render_template(
+        "index.html",
+        username=current_user.username,
+        stage_defaults=stage_defaults,
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -437,6 +474,89 @@ def process():
                 }), 400
 
         try:
+            extraction_params = {
+                "min_component_area": get_form_int(
+                    "stage_min_component_area",
+                    MIN_COMPONENT_AREA,
+                    min_value=1,
+                    max_value=1000000,
+                ),
+                "min_contour_area": get_form_float(
+                    "stage_min_contour_area",
+                    MIN_CONTOUR_AREA,
+                    min_value=0.0,
+                    max_value=1000000.0,
+                ),
+                "contour_approximation_epsilon": get_form_float(
+                    "stage_contour_approximation_epsilon",
+                    CONTOUR_APPROXIMATION_EPSILON,
+                    min_value=0.0,
+                    max_value=100.0,
+                ),
+                "color_region_clusters": get_form_int(
+                    "stage_color_region_clusters",
+                    COLOR_REGION_CLUSTERS,
+                    min_value=1,
+                    max_value=64,
+                ),
+                "color_kmeans_sample_size": get_form_int(
+                    "stage_color_kmeans_sample_size",
+                    COLOR_KMEANS_SAMPLE_SIZE,
+                    min_value=100,
+                    max_value=1000000,
+                ),
+                "color_kmeans_random_seed": get_form_int(
+                    "stage_color_kmeans_random_seed",
+                    COLOR_KMEANS_RANDOM_SEED,
+                    min_value=0,
+                    max_value=2147483647,
+                ),
+                "assignment_chunk_size": get_form_int(
+                    "stage_assignment_chunk_size",
+                    KMEANS_ASSIGNMENT_CHUNK_SIZE,
+                    min_value=1000,
+                    max_value=5000000,
+                ),
+                "color_kmeans_max_iter": get_form_int(
+                    "stage_color_kmeans_max_iter",
+                    COLOR_KMEANS_MAX_ITER,
+                    min_value=1,
+                    max_value=1000,
+                ),
+                "color_kmeans_epsilon": get_form_float(
+                    "stage_color_kmeans_epsilon",
+                    COLOR_KMEANS_EPSILON,
+                    min_value=0.0,
+                    max_value=100.0,
+                ),
+                "color_kmeans_attempts": get_form_int(
+                    "stage_color_kmeans_attempts",
+                    COLOR_KMEANS_ATTEMPTS,
+                    min_value=1,
+                    max_value=20,
+                ),
+                "color_median_blur_kernel": get_form_int(
+                    "stage_color_median_blur_kernel",
+                    COLOR_MEDIAN_BLUR_KERNEL,
+                    min_value=1,
+                    max_value=99,
+                ),
+                "color_component_connectivity": get_form_int(
+                    "stage_color_component_connectivity",
+                    COLOR_COMPONENT_CONNECTIVITY,
+                    min_value=4,
+                    max_value=8,
+                ),
+                "image_border_padding": get_form_int(
+                    "stage_image_border_padding",
+                    IMAGE_BORDER_PADDING,
+                    min_value=0,
+                    max_value=1000,
+                ),
+            }
+            if extraction_params["color_component_connectivity"] not in (4, 8):
+                raise ValueError("stage_color_component_connectivity must be 4 or 8")
+
             palette_params = {
                 "min_kmeans_area": get_form_int(
                     "min_kmeans_area",
@@ -474,6 +594,12 @@ def process():
                     min_value=1,
                     max_value=1000000,
                 ),
+                "min_label_area": get_form_int(
+                    "min_label_area",
+                    DEFAULT_MIN_LABEL_AREA,
+                    min_value=1,
+                    max_value=1000000,
+                ),
                 "random_seed": get_form_int(
                     "random_seed",
                     DEFAULT_RANDOM_SEED,
@@ -505,6 +631,7 @@ def process():
                 temp_path,
                 f"{save_dir}",
                 reference_colored_path=reference_path,
+                **extraction_params,
             )
             out_img.save(f"{save_dir}/decomposed.png")
 
@@ -530,6 +657,20 @@ def process():
                     
                     # Add decomposed image
                     zf.write(f"{save_dir}/decomposed.png", arcname="decomposed.png")
+
+                    protected_line_art_path = f"{save_dir}/protected_line_art.png"
+                    if os.path.exists(protected_line_art_path):
+                        zf.write(
+                            protected_line_art_path,
+                            arcname="protected_line_art.png",
+                        )
+
+                    region_settings_path = f"{save_dir}/region_extraction_settings.json"
+                    if os.path.exists(region_settings_path):
+                        zf.write(
+                            region_settings_path,
+                            arcname="region_extraction_settings.json",
+                        )
                     
                     # Add original image
                     zf.write(temp_path, arcname="original.png")
@@ -583,6 +724,7 @@ def get_color_palette():
 
         palette_path = BASE_DIR / palette_dir / "palette.json"
         facets_path = BASE_DIR / palette_dir / "facets.json"
+        local_palettes_path = BASE_DIR / palette_dir / "local_palettes.json"
         if not palette_path.exists() or not facets_path.exists():
             return jsonify({"error": "Palette files are missing. Please process an image again."}), 404
 
@@ -590,15 +732,22 @@ def get_color_palette():
             palette_data = json.load(f)
         with open(facets_path, "r", encoding="utf-8") as f:
             facets_data = json.load(f)
+        local_palettes_data = {}
+        if local_palettes_path.exists():
+            with open(local_palettes_path, "r", encoding="utf-8") as f:
+                local_palettes_data = json.load(f)
 
         return jsonify({
             "summary": palette_data.get("summary", {}),
             "settings": palette_data.get("settings", {}),
             "palette": palette_data.get("palette", []),
             "facets": facets_data.get("facets", []),
+            "local_palettes": local_palettes_data.get("local_palettes", []),
             "images": {
                 "indexed_preview": "/get-color-palette-image/indexed_preview",
                 "indexed_labels_preview": "/get-color-palette-image/indexed_labels_preview",
+                "numbered_line_art": "/get-color-palette-image/numbered_line_art",
+                "filled_color_svg": "/get-color-palette-image/filled_color_svg",
                 "palette_swatch": "/get-color-palette-image/palette_swatch",
             }
         })
@@ -612,15 +761,18 @@ def get_color_palette():
 @require_api_token
 def get_color_palette_image(image_name):
     """Serve generated palette preview images for the most recent run."""
-    allowed_images = {
-        "indexed_preview": "indexed_preview.png",
-        "indexed_labels_preview": "indexed_labels_preview.png",
-        "palette_swatch": "palette_swatch.png",
+    allowed_files = {
+        "indexed_preview": ("indexed_preview.png", "image/png"),
+        "indexed_labels_preview": ("indexed_labels_preview.png", "image/png"),
+        "numbered_line_art": ("paintbynumbers-lineart.svg", "image/svg+xml"),
+        "filled_color_svg": ("paintbynumbers-filled.svg", "image/svg+xml"),
+        "palette_swatch": ("palette_swatch.png", "image/png"),
     }
     try:
-        file_name = allowed_images.get(image_name)
-        if file_name is None:
-            return jsonify({"error": "Unknown palette image."}), 404
+        file_info = allowed_files.get(image_name)
+        if file_info is None:
+            return jsonify({"error": "Unknown palette output."}), 404
+        file_name, mimetype = file_info
 
         palette_dir = session.get('color_palette_dir')
         if not palette_dir:
@@ -628,9 +780,9 @@ def get_color_palette_image(image_name):
 
         image_path = BASE_DIR / palette_dir / file_name
         if not image_path.exists():
-            return jsonify({"error": "Palette image is missing. Please process an image again."}), 404
+            return jsonify({"error": "Palette output is missing. Please process an image again."}), 404
 
-        return send_file(image_path, mimetype="image/png")
+        return send_file(image_path, mimetype=mimetype)
 
     except Exception as e:
         logger.error(f"Error serving palette image: {str(e)}")

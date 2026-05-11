@@ -16,6 +16,7 @@ const statusTextColoring = document.getElementById("statusTextColoring");
 const paletteSectionColoring = document.getElementById("paletteSectionColoring");
 const paletteSummaryColoring = document.getElementById("paletteSummaryColoring");
 const indexedLabelsImageColoring = document.getElementById("indexedLabelsImageColoring");
+const numberedLineArtImageColoring = document.getElementById("numberedLineArtImageColoring");
 const paletteSwatchImageColoring = document.getElementById("paletteSwatchImageColoring");
 const paletteGridColoring = document.getElementById("paletteGridColoring");
 const localColorsInput = document.getElementById("localColorsInput");
@@ -24,7 +25,21 @@ const mergeThresholdInput = document.getElementById("mergeThresholdInput");
 const minClusterFractionInput = document.getElementById("minClusterFractionInput");
 const sampleSizeInput = document.getElementById("sampleSizeInput");
 const minSubfacetAreaInput = document.getElementById("minSubfacetAreaInput");
+const minLabelAreaInput = document.getElementById("minLabelAreaInput");
 const randomSeedInput = document.getElementById("randomSeedInput");
+const stageColorRegionClustersInput = document.getElementById("stageColorRegionClustersInput");
+const stageColorKmeansSampleSizeInput = document.getElementById("stageColorKmeansSampleSizeInput");
+const stageColorKmeansRandomSeedInput = document.getElementById("stageColorKmeansRandomSeedInput");
+const stageColorKmeansMaxIterInput = document.getElementById("stageColorKmeansMaxIterInput");
+const stageColorKmeansEpsilonInput = document.getElementById("stageColorKmeansEpsilonInput");
+const stageColorKmeansAttemptsInput = document.getElementById("stageColorKmeansAttemptsInput");
+const stageColorMedianBlurKernelInput = document.getElementById("stageColorMedianBlurKernelInput");
+const stageMinComponentAreaInput = document.getElementById("stageMinComponentAreaInput");
+const stageColorComponentConnectivityInput = document.getElementById("stageColorComponentConnectivityInput");
+const stageMinContourAreaInput = document.getElementById("stageMinContourAreaInput");
+const stageContourApproximationEpsilonInput = document.getElementById("stageContourApproximationEpsilonInput");
+const stageImageBorderPaddingInput = document.getElementById("stageImageBorderPaddingInput");
+const stageAssignmentChunkSizeInput = document.getElementById("stageAssignmentChunkSizeInput");
 
 // Line Tab Elements
 const dropZoneLine = document.getElementById("dropZoneLine");
@@ -192,37 +207,73 @@ function hideSpinner(btn) {
  * @returns {Object} Palette parameter values as strings for FormData
  */
 function getColoringPaletteParams() {
+  const minFacetArea = Math.max(
+    Number(minSubfacetAreaInput.value || 0),
+    Number(minLabelAreaInput.value || 0)
+  );
   return {
     local_colors: localColorsInput.value,
     min_kmeans_area: minKmeansAreaInput.value,
     merge_threshold: mergeThresholdInput.value,
     min_cluster_fraction: minClusterFractionInput.value,
     sample_size: sampleSizeInput.value,
-    min_subfacet_area: minSubfacetAreaInput.value,
+    min_subfacet_area: String(minFacetArea),
+    min_label_area: String(minFacetArea),
     random_seed: randomSeedInput.value,
   };
 }
 
 /**
- * Appends palette extraction parameters to the process request.
+ * Reads region extraction parameters from the coloring tab controls.
+ * @returns {Object} Region extraction parameter values as strings for FormData
+ */
+function getColoringExtractionParams() {
+  return {
+    stage_color_region_clusters: stageColorRegionClustersInput.value,
+    stage_color_kmeans_sample_size: stageColorKmeansSampleSizeInput.value,
+    stage_color_kmeans_random_seed: stageColorKmeansRandomSeedInput.value,
+    stage_color_kmeans_max_iter: stageColorKmeansMaxIterInput.value,
+    stage_color_kmeans_epsilon: stageColorKmeansEpsilonInput.value,
+    stage_color_kmeans_attempts: stageColorKmeansAttemptsInput.value,
+    stage_color_median_blur_kernel: stageColorMedianBlurKernelInput.value,
+    stage_min_component_area: stageMinComponentAreaInput.value,
+    stage_color_component_connectivity: stageColorComponentConnectivityInput.value,
+    stage_min_contour_area: stageMinContourAreaInput.value,
+    stage_contour_approximation_epsilon: stageContourApproximationEpsilonInput.value,
+    stage_image_border_padding: stageImageBorderPaddingInput.value,
+    stage_assignment_chunk_size: stageAssignmentChunkSizeInput.value,
+  };
+}
+
+/**
+ * Appends coloring stage parameters to the process request.
  * @param {FormData} formData - Request form data
  */
-function appendColoringPaletteParams(formData) {
-  const params = getColoringPaletteParams();
+function appendColoringParams(formData) {
+  const params = {
+    ...getColoringExtractionParams(),
+    ...getColoringPaletteParams(),
+  };
   Object.entries(params).forEach(([key, value]) => {
     formData.append(key, value);
   });
 }
 
 /**
- * Handles palette parameter edits by clearing stale generated output.
+ * Handles coloring parameter edits by clearing stale generated output.
  */
-function handlePaletteParameterChange() {
+function handleColoringParameterChange(event) {
+  if (event?.target === minSubfacetAreaInput) {
+    minLabelAreaInput.value = minSubfacetAreaInput.value;
+  } else if (event?.target === minLabelAreaInput) {
+    minSubfacetAreaInput.value = minLabelAreaInput.value;
+  }
+
   resetColorPaletteUI();
   colorPaletteResultReady = false;
   downloadZipBtnColoring.disabled = true;
   if (currentFileColoring) {
-    setStatus("Palette parameters changed. Process again to update results.", false, false, 'coloring');
+    setStatus("Coloring parameters changed. Process again to update results.", false, false, 'coloring');
   }
 }
 
@@ -328,8 +379,10 @@ function resetColorPaletteUI() {
   paletteSummaryColoring.textContent = "";
   paletteGridColoring.innerHTML = "";
   indexedLabelsImageColoring.removeAttribute("src");
+  numberedLineArtImageColoring.removeAttribute("src");
   paletteSwatchImageColoring.removeAttribute("src");
   indexedLabelsImageColoring.classList.add("hidden");
+  numberedLineArtImageColoring.classList.add("hidden");
   paletteSwatchImageColoring.classList.add("hidden");
 }
 
@@ -376,12 +429,17 @@ function renderColorPalette(data) {
     `${summary.candidate_count || 0} local candidates`,
     `merge ${settings.merge_threshold ?? mergeThresholdInput.value}`,
     `local ${settings.local_colors ?? localColorsInput.value}`,
+    `min facet ${settings.min_subfacet_area ?? minSubfacetAreaInput.value}px`,
   ].join(" · ");
 
   const cacheSuffix = `?t=${Date.now()}`;
   if (data.images && data.images.indexed_labels_preview) {
     indexedLabelsImageColoring.src = `${data.images.indexed_labels_preview}${cacheSuffix}`;
     indexedLabelsImageColoring.classList.remove("hidden");
+  }
+  if (data.images && data.images.numbered_line_art) {
+    numberedLineArtImageColoring.src = `${data.images.numbered_line_art}${cacheSuffix}`;
+    numberedLineArtImageColoring.classList.remove("hidden");
   }
   if (data.images && data.images.palette_swatch) {
     paletteSwatchImageColoring.src = `${data.images.palette_swatch}${cacheSuffix}`;
@@ -449,7 +507,7 @@ async function processImage(tab = 'coloring') {
   }
 
   if (tab === 'coloring') {
-    appendColoringPaletteParams(formData);
+    appendColoringParams(formData);
   }
   
   // Add MLLM model selection for line decomposition
@@ -661,16 +719,30 @@ function initializeEventListeners() {
   downloadZipBtnColoring.addEventListener("click", () => downloadZip('coloring'));
 
   [
+    stageColorRegionClustersInput,
+    stageColorKmeansSampleSizeInput,
+    stageColorKmeansRandomSeedInput,
+    stageColorKmeansMaxIterInput,
+    stageColorKmeansEpsilonInput,
+    stageColorKmeansAttemptsInput,
+    stageColorMedianBlurKernelInput,
+    stageMinComponentAreaInput,
+    stageColorComponentConnectivityInput,
+    stageMinContourAreaInput,
+    stageContourApproximationEpsilonInput,
+    stageImageBorderPaddingInput,
+    stageAssignmentChunkSizeInput,
     localColorsInput,
     minKmeansAreaInput,
     mergeThresholdInput,
     minClusterFractionInput,
     sampleSizeInput,
     minSubfacetAreaInput,
+    minLabelAreaInput,
     randomSeedInput,
   ].forEach((input) => {
-    input.addEventListener("change", handlePaletteParameterChange);
-    input.addEventListener("input", handlePaletteParameterChange);
+    input.addEventListener("change", handleColoringParameterChange);
+    input.addEventListener("input", handleColoringParameterChange);
   });
 
   // === Line Tab Event Listeners ===

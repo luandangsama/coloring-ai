@@ -43,6 +43,117 @@
 
         <div class="parameter-panel">
           <div class="parameter-header">
+            <div class="panel-title">Region Extraction Parameters</div>
+          </div>
+          <div class="parameter-grid">
+            <label class="parameter-field" for="stageColorRegionClustersInput">
+              <span class="parameter-label">
+                Color clusters
+                <span class="parameter-help" tabindex="0" aria-label="Maximum KMeans color clusters used to split non-line pixels into rough color regions." data-tooltip="Maximum KMeans color clusters used to split non-line pixels into rough color regions.">?</span>
+              </span>
+              <input id="stageColorRegionClustersInput" type="number" min="1" max="64" step="1" value="{{ stage_defaults.color_region_clusters }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorKmeansSampleSizeInput">
+              <span class="parameter-label">
+                KMeans sample size
+                <span class="parameter-help" tabindex="0" aria-label="Maximum non-line pixels sampled to fit the region KMeans centers; larger is steadier but slower." data-tooltip="Maximum non-line pixels sampled to fit the region KMeans centers; larger is steadier but slower.">?</span>
+              </span>
+              <input id="stageColorKmeansSampleSizeInput" type="number" min="100" max="1000000" step="100" value="{{ stage_defaults.color_kmeans_sample_size }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorKmeansRandomSeedInput">
+              <span class="parameter-label">
+                KMeans seed
+                <span class="parameter-help" tabindex="0" aria-label="Random seed for region KMeans sampling and initialization." data-tooltip="Random seed for region KMeans sampling and initialization.">?</span>
+              </span>
+              <input id="stageColorKmeansRandomSeedInput" type="number" min="0" max="2147483647" step="1" value="{{ stage_defaults.color_kmeans_random_seed }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorKmeansMaxIterInput">
+              <span class="parameter-label">
+                KMeans max iter
+                <span class="parameter-help" tabindex="0" aria-label="Maximum iterations for the region KMeans fit." data-tooltip="Maximum iterations for the region KMeans fit.">?</span>
+              </span>
+              <input id="stageColorKmeansMaxIterInput" type="number" min="1" max="1000" step="1" value="{{ stage_defaults.color_kmeans_max_iter }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorKmeansEpsilonInput">
+              <span class="parameter-label">
+                KMeans epsilon
+                <span class="parameter-help" tabindex="0" aria-label="Convergence tolerance for the region KMeans fit." data-tooltip="Convergence tolerance for the region KMeans fit.">?</span>
+              </span>
+              <input id="stageColorKmeansEpsilonInput" type="number" min="0" max="100" step="0.1" value="{{ stage_defaults.color_kmeans_epsilon }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorKmeansAttemptsInput">
+              <span class="parameter-label">
+                KMeans attempts
+                <span class="parameter-help" tabindex="0" aria-label="Number of KMeans initialization attempts; higher can improve clusters but is slower." data-tooltip="Number of KMeans initialization attempts; higher can improve clusters but is slower.">?</span>
+              </span>
+              <input id="stageColorKmeansAttemptsInput" type="number" min="1" max="20" step="1" value="{{ stage_defaults.color_kmeans_attempts }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorMedianBlurKernelInput">
+              <span class="parameter-label">
+                Median blur kernel
+                <span class="parameter-help" tabindex="0" aria-label="Pre-clustering median blur kernel. Use 1 to disable; even values are rounded up internally." data-tooltip="Pre-clustering median blur kernel. Use 1 to disable; even values are rounded up internally.">?</span>
+              </span>
+              <input id="stageColorMedianBlurKernelInput" type="number" min="1" max="99" step="2" value="{{ stage_defaults.color_median_blur_kernel }}" />
+            </label>
+
+            <label class="parameter-field" for="stageMinComponentAreaInput">
+              <span class="parameter-label">
+                Min region area
+                <span class="parameter-help" tabindex="0" aria-label="Connected color components below this pixel area are merged into the nearest larger region." data-tooltip="Connected color components below this pixel area are merged into the nearest larger region.">?</span>
+              </span>
+              <input id="stageMinComponentAreaInput" type="number" min="1" max="1000000" step="1" value="{{ stage_defaults.min_component_area }}" />
+            </label>
+
+            <label class="parameter-field" for="stageColorComponentConnectivityInput">
+              <span class="parameter-label">
+                Connectivity
+                <span class="parameter-help" tabindex="0" aria-label="Connected component connectivity for color regions. Use 4 for stricter separation or 8 to connect diagonals." data-tooltip="Connected component connectivity for color regions. Use 4 for stricter separation or 8 to connect diagonals.">?</span>
+              </span>
+              <input id="stageColorComponentConnectivityInput" type="number" min="4" max="8" step="4" value="{{ stage_defaults.color_component_connectivity }}" />
+            </label>
+
+            <label class="parameter-field" for="stageMinContourAreaInput">
+              <span class="parameter-label">
+                Min contour area
+                <span class="parameter-help" tabindex="0" aria-label="Contours below this area are ignored when writing region SVG paths." data-tooltip="Contours below this area are ignored when writing region SVG paths.">?</span>
+              </span>
+              <input id="stageMinContourAreaInput" type="number" min="0" max="1000000" step="0.5" value="{{ stage_defaults.min_contour_area }}" />
+            </label>
+
+            <label class="parameter-field" for="stageContourApproximationEpsilonInput">
+              <span class="parameter-label">
+                Contour epsilon
+                <span class="parameter-help" tabindex="0" aria-label="Douglas-Peucker contour simplification tolerance for SVG paths; higher makes simpler paths." data-tooltip="Douglas-Peucker contour simplification tolerance for SVG paths; higher makes simpler paths.">?</span>
+              </span>
+              <input id="stageContourApproximationEpsilonInput" type="number" min="0" max="100" step="0.1" value="{{ stage_defaults.contour_approximation_epsilon }}" />
+            </label>
+
+            <label class="parameter-field" for="stageImageBorderPaddingInput">
+              <span class="parameter-label">
+                Border padding
+                <span class="parameter-help" tabindex="0" aria-label="Black padding added before extraction to stabilize border handling and protected line extraction." data-tooltip="Black padding added before extraction to stabilize border handling and protected line extraction.">?</span>
+              </span>
+              <input id="stageImageBorderPaddingInput" type="number" min="0" max="1000" step="1" value="{{ stage_defaults.image_border_padding }}" />
+            </label>
+
+            <label class="parameter-field" for="stageAssignmentChunkSizeInput">
+              <span class="parameter-label">
+                Assignment chunk
+                <span class="parameter-help" tabindex="0" aria-label="Pixels processed per chunk when assigning all pixels to KMeans centers; affects memory and speed, not intended visual output." data-tooltip="Pixels processed per chunk when assigning all pixels to KMeans centers; affects memory and speed, not intended visual output.">?</span>
+              </span>
+              <input id="stageAssignmentChunkSizeInput" type="number" min="1000" max="5000000" step="1000" value="{{ stage_defaults.assignment_chunk_size }}" />
+            </label>
+          </div>
+        </div>
+
+        <div class="parameter-panel">
+          <div class="parameter-header">
             <div class="panel-title">Palette Parameters</div>
           </div>
           <div class="parameter-grid">
@@ -51,7 +162,7 @@
                 Local colors per segment
                 <span class="parameter-help" tabindex="0" aria-label="Number of dominant colors extracted from each sufficiently large segment." data-tooltip="Number of dominant colors extracted from each sufficiently large segment.">?</span>
               </span>
-              <input id="localColorsInput" type="number" min="1" max="12" step="1" value="4" />
+              <input id="localColorsInput" type="number" min="1" max="12" step="1" value="5" />
             </label>
 
             <label class="parameter-field" for="minKmeansAreaInput">
@@ -89,9 +200,17 @@
             <label class="parameter-field" for="minSubfacetAreaInput">
               <span class="parameter-label">
                 Min sub-facet area
-                <span class="parameter-help" tabindex="0" aria-label="Connected color components below this pixel area are merged into a neighboring numbered region." data-tooltip="Connected color components below this pixel area are merged into a neighboring numbered region.">?</span>
+                <span class="parameter-help" tabindex="0" aria-label="Connected color components below this pixel area are merged into a neighboring numbered region; remaining facets are colored and labeled." data-tooltip="Connected color components below this pixel area are merged into a neighboring numbered region; remaining facets are colored and labeled.">?</span>
               </span>
-              <input id="minSubfacetAreaInput" type="number" min="1" max="1000000" step="1" value="80" />
+              <input id="minSubfacetAreaInput" type="number" min="1" max="1000000" step="1" value="500" />
+            </label>
+
+            <label class="parameter-field" for="minLabelAreaInput">
+              <span class="parameter-label">
+                Min label area
+                <span class="parameter-help" tabindex="0" aria-label="Kept in sync with min sub-facet area; any remaining facet is numbered." data-tooltip="Kept in sync with min sub-facet area; any remaining facet is numbered.">?</span>
+              </span>
+              <input id="minLabelAreaInput" type="number" min="1" max="1000000" step="1" value="500" />
             </label>
 
             <label class="parameter-field" for="randomSeedInput">
@@ -138,8 +257,13 @@
 
         <div class="previews palette-preview-grid">
           <div class="panel">
-            <div class="panel-title">Numbered Preview</div>
-            <img id="indexedLabelsImageColoring" alt="Numbered palette preview" class="hidden" />
+            <div class="panel-title">Numbered Line-Art SVG</div>
+            <img id="numberedLineArtImageColoring" alt="Numbered line-art SVG" class="line-art-svg-preview hidden" />
+          </div>
+
+          <div class="panel">
+            <div class="panel-title">Filled Preview</div>
+            <img id="indexedLabelsImageColoring" alt="Filled palette preview" class="hidden" />
           </div>
 
           <div class="panel">
